@@ -38,12 +38,7 @@ export const COPY_LABELS = {
   // The settings window (M3 L4).
   settingsTitle: "Settings window title",
   settingsMenuItem: "Settings menu item",
-  settingsThemes: "Settings — themes section title",
   settingsCompanion: "Companion settings — section title",
-  settingsReset: "Settings — reset appearance button",
-  settingsResetQuestion: "Settings — reset question",
-  settingsResetConfirm: "Settings — reset confirm button",
-  settingsResetCancel: "Settings — reset cancel button",
   settingsCompanionToggle: "Settings — companion on/off (spoken)",
 } as const;
 

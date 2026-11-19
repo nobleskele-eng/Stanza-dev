@@ -5,8 +5,8 @@
 
 Version 3 · 2026-11-16 · Status: **pets first** (D20–D25; your call, 2026-11-16: "ditch themes").
 - **Built and staying:** real Spotify music on Windows (M1); the pet, with three species, five palettes each and four accessories, travelling the card's outline, clickable, picked up and dropped (M2); the window (frameless, transparent, click-through); the settings window's shell (M3 L4a).
-- **Built and being retired:** the theme system (the picker, user themes, live reload, variants; theme contract v12, and T1 as a temporary face). The effects layer and themes T2–T5 went in P1a (2026-11-18). The last commit with all of it is tagged `themes-final`.
-- **Next:** P1b, then P1c: the rest of clearing the ground (§5). Then the home (§4c) and what the pet does with your music (§4d).
+- **Built and being retired:** what's left of the theme system: theme contract v12 and the cascade layers (P1c), and T1 as a temporary face (until P3). The effects layer and themes T2–T5 went in P1a; user themes, live reload, variants and the theme picker in P1b (both 2026-11-18). The last commit with all of it is tagged `themes-final`.
+- **Next:** P1c, the last of clearing the ground (§5). Then the home (§4c) and what the pet does with your music (§4d).
 
 Version 2 (2026-10-17, "real music, then a companion") and version 1 (2026-09-11) are in git history.
 
@@ -60,7 +60,7 @@ Your words for the goal: "unique, fun, interesting, cool and NOT vibe code slop"
 | D22 | **One home.** Pixel art on the pet's own grid, compact, chosen in a design round that starts from references you bring. Internal: no public contract. D10 and the source-badge rule apply to it unchanged | **New 2026-11-16** | One visual language instead of five skins. Compact because a visible change costs less in a small window (C0: 3.1 ms at 312×150 against 5.9 ms at 404×664), and that cost is the pet's activity budget. A second home, if ever wanted, is another bundled home, not an API. See §4c. |
 | D23 | **Customization moves to the pet.** Species, palettes and accessories (built), then user-made pets: a folder, validated, live-reloaded, with an importer for sprites drawn in a pixel editor | **New 2026-11-16** | Customization is still the purpose (D14's reason). The validate-and-watch pattern built for user themes (M3 L2/L3) is reused. See §4e. |
 | D24 | **Listening memory, local only, and no chores.** A log of plays, skips and repeats on this PC, so the pet's reactions mean something. It is never hungry, guilty or in need of upkeep | **New 2026-11-16, default taken** (not explicitly answered); re-asked at P4 | Today every track change gets the same reaction. The log never leaves the machine. See §4d. |
-| D25 | **The pet is on by default** (it was opt-in, D17). The on/off switch stays | **New 2026-11-16, default taken** (not explicitly answered); re-asked at P1b | It is the product. |
+| D25 | **The pet is on by default** (it was opt-in, D17). The on/off switch stays | **New 2026-11-16; your call 2026-11-18** ("Yes, on by default"). Built in P1b; a pet you saved off stays off | It is the product. |
 
 **D10 amendment (2026-09-22):** relaxed from "unmodified artwork" to "cropped
 (`border-radius`/`clip-path`), overlaid, or filtered (blur/duotone) artwork —
@@ -176,11 +176,10 @@ Kept as written in v1 (history). Later surprises live in `docs/DECISIONS.md`.
 │   ├─ SpotifyAdapter · macOS (AppleScript) ○ post-launch              │
 │   └─ Shell: window state ✓ (position only), tray ○,                  │
 │      autostart ○, single-instance ○ (P6)                             │
-│ ✗ REMOVED BY P1 (the effects layer, src/fx, went in P1a)             │
-│   theme layer and ThemeService (scan, validate, watch files),        │
-│   variants                                                           │
+│ ✗ REMOVED BY P1: the effects layer, src/fx (P1a); ThemeService       │
+│   (scan, validate, watch files), variants (P1b); theme layer (P1c)   │
 └──────────────────────────────────────────────────────────────────────┘
-✓ on main   ○ planned (step in §5)   ✗ on main today, removed by P1
+✓ on main   ○ planned (step in §5)   ✗ removed by P1 (the theme layer: on main until P1c)
 ```
 
 One adapter is built: Spotify on Windows, in Rust. The macOS adapter (Rust) and the SoundCloud one (JS) are post-launch and post-v1. The store normalises every source into one shape. Artwork palette extraction runs in TypeScript, not in a Rust `ArtworkService` (DECISIONS.md 2026-09-22): Windows artwork reaches the webview as a `data:` URL, so the canvas is never tainted. Revisit Rust only if the macOS adapter's remote artwork URLs taint it.
@@ -465,10 +464,11 @@ Every step ends in a gate. Nothing moves forward on "should work." Work runs as 
   - **M2 The pet** (automated gate passed 2026-11-07): renderer, skin format v2, the brain, the whole outline, click / pick up / drop, a shelf, the picker, three species × five palettes × four accessories, the lab.
   - **The window** (Slices 2, 3, 5, 6): frameless, transparent, always on top, click-through, drag, position remembered, a real CSP.
   - **M3 L4a:** the settings window's shell and its companion section.
-- **Built and being retired (D20, D21):** the theme list in the menu (Slice 4), the remembered theme and variant (Slice 1), user themes and live reload (M3 L2/L3), the `theme` and `user` cascade layers (M3 L1), T1 until the home. Tag `themes-final`.
+- **Built and being retired (D20, D21):** the `theme` and `user` cascade layers (M3 L1) and THEME_CONTRACT.md (P1c); T1 until the home. Tag `themes-final`.
 - **Removed (P1a, 2026-11-18):** themes T2–T5 and the effects layer.
+- **Removed (P1b, 2026-11-18):** user themes and live reload (M3 L2/L3) with their Rust side and the asset protocol; variants and the remembered theme (Slice 1); the theme list in the menu (Slice 4); the settings window's themes section and Reset appearance. The pet's setting has its own key, carried over once; the pet is on by default (D25).
 - **Dropped unbuilt:** M3 L4b (theme previews), L5 (customizer), L6 (snippets, theme `.zip`), S7 (genre fonts).
-- **Tests at the last full run (2026-11-18, P1a):** 573 unit (Vitest), 377 e2e + 9 skipped (Playwright, Chromium + WebKit), `cargo test` 35. P1 removes the theme and effect tests with their features, so the counts drop; each P1 slice reports the new ones (P1a's came down from 622, 959 + 65 and 35).
+- **Tests at the last full run (2026-11-18, P1b):** 506 unit (Vitest), 335 e2e + 9 skipped (Playwright, Chromium + WebKit), `cargo test` 17. P1 removes the theme and effect tests with their features, so the counts drop; each P1 slice reports the new ones (P1b's came down from 573, 377 + 9 and 35; P1a's from 622, 959 + 65 and 35).
 - **Open from before, still open:** your visual review of the pet (the M2 gate); CPU with music playing; the Store build of Spotify; real 125%/150% displays.
 
 ### History: v2's milestones
@@ -498,7 +498,7 @@ Remove what D20 and D21 retire, in three slices that each leave `main` working. 
   - The libraries only they use: `animejs`, `matter-js`, `@splitflap/core`.
   - Themes T2–T5. The pet's items and the gear stay. The theme list in the right-click menu moved to P1b: it is how a user theme is picked until P1b removes them.
   - `hashString` moves from `src/fx/beat.ts` to the pet (`src/companion/hash.ts`). `mulberry32` had no caller left: the brain has its own unrolled copy.
-- **P1b User themes, variants, the saved appearance.**
+- **P1b User themes, variants, the saved appearance.** Done 2026-11-18 (DECISIONS.md).
   - `src/theme/userThemes.ts`, `liveThemes.ts` and the variant model, and the theme list in the right-click menu.
   - Rust: `themes.rs`, `theme_watch.rs`, the `notify` crate, the asset protocol and its CSP entries.
   - The settings window's themes section and Reset appearance; the fixtures in `dev/fixtures/user-themes` and `user-theme-edits`.
@@ -639,7 +639,7 @@ The project rules live in `CLAUDE.md` at the repo root. (v1 of this plan carried
 11. **Your references for the home** (§4c, H0). **Open:** the design round waits for them.
 12. **Reading Spotify's loudness** (D21). Default taken: acceptable. Re-asked at P2a.
 13. **A local listening log** (D24). Default taken: acceptable. Re-asked at P4.
-14. **The pet on by default** (D25). Default taken. Re-asked at P1b.
+14. **The pet on by default** (D25). **Answered (2026-11-18):** yes, on by default. A pet you saved off stays off.
 15. **The name.** "Stanza" was chosen for a typography-first player; it also means "room". Default taken: keep it.
 
 ---

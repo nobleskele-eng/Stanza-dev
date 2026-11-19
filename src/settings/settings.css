@@ -1,6 +1,6 @@
 /* The settings window (M3 L4, design A "Index", docs/design/l4-settings-concepts.png): Stanza's own look, T1's ink.
    Everything is scoped to .st-*, so none of it reaches the player, and it lives in the `base` layer with the rest of
-   the app's CSS (src/theme/shell.css). User themes and snippets never load in this window. */
+   the app's CSS (src/theme/shell.css). Reset appearance and its question went with the theme system (P1b). */
 
 .st-root {
   --st-bg: #0b0b0d;
@@ -9,7 +9,6 @@
   --st-accent: #c1432e;
   --st-line: #221d1a;
   --st-tile: #16130f;
-  --st-danger: #e0806d;
   --st-display: Georgia, "Times New Roman", serif;
   --st-body: "Courier New", monospace;
 
@@ -58,32 +57,6 @@
   margin: 0 0 18px;
   font: 400 30px/1.2 var(--st-display);
 }
-.st-foot {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  margin-top: auto;
-  padding-top: 18px;
-  border-top: 1px solid var(--st-line);
-}
-
-.st-btn {
-  all: unset;
-  box-sizing: border-box;
-  padding: 8px 14px;
-  border: 1px solid #3a322d;
-  border-radius: 6px;
-  color: var(--st-fg);
-  font: 14px/1.4 var(--st-body);
-  cursor: pointer;
-}
-.st-btn:hover { border-color: var(--st-muted); }
-.st-btn.st-danger {
-  margin-left: auto;
-  border-color: transparent;
-  color: var(--st-danger);
-}
-.st-btn.st-danger:hover { border-color: var(--st-danger); }
 
 /* --- The companion's pictures --- */
 .st-rows {
@@ -124,31 +97,8 @@
 }
 .st-switch .st-pic { cursor: inherit; }
 
-/* --- Reset's question --- */
-.st-dialog {
-  max-width: 420px;
-  padding: 24px 26px;
-  border: 1px solid var(--st-line);
-  border-radius: 12px;
-  background: var(--st-bg);
-  color: var(--st-fg);
-  font: 14px/1.5 var(--st-body);
-}
-.st-dialog::backdrop { background: rgb(0 0 0 / 0.6); }
-.st-question {
-  margin: 0 0 20px;
-  font: 18px/1.4 var(--st-display);
-}
-.st-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-}
-.st-actions .st-btn.st-danger { margin-left: 0; }
-
 /* Keyboard focus: always visible, never the outline that marks a choice. */
 .st-tab:focus-visible,
-.st-btn:focus-visible,
 .st-pic:focus-visible,
 .st-switch:focus-visible {
   outline: 2px solid var(--st-fg);

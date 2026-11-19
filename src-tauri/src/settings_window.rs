@@ -1,7 +1,7 @@
 // The settings window (M3 L4, design A "Index", DECISIONS.md 2026-11-08): a second, ordinary window with Windows' own
 // title bar, dark, opened from the gear picture in the player's right-click menu. One at a time: opening it again
 // brings the open one forward. Its page is the same bundle, which renders the settings UI for this window's label
-// (src/App.tsx). The player window owns the appearance; the two talk through events (src/settings/bridge.ts).
+// (src/App.tsx). The player window owns the pet's setting; the two talk through events (src/settings/bridge.ts).
 
 use tauri::{webview::Color, AppHandle, Manager, Theme, WebviewUrl, WebviewWindowBuilder};
 

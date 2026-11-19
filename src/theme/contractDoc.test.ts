@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import doc from "../../docs/THEME_CONTRACT.md?raw";
-import { CONTRACT_VERSION } from "./variant";
+import { CONTRACT_VERSION } from "./manifest";
 
 // Keeps docs/THEME_CONTRACT.md honest without a browser. The heavy doc-vs-DOM comparisons (Parts / Root) live in
 // e2e/contract.spec.ts. Since P0 (PLAN.md D20) the doc only shrinks: a slice that removes something removes it here
@@ -21,10 +21,13 @@ describe("THEME_CONTRACT.md stays true to the code", () => {
     expect(doc).toMatch(new RegExp(`- \\*\\*v${CONTRACT_VERSION} \\(\\d{4}-\\d{2}-\\d{2}\\):`));
   });
 
-  it("names nothing P1a removed outside its changelog: no effect attributes, parts, variables, tokens or `fx` field", () => {
+  it("names nothing P1a or P1b removed outside its changelog: effects, themes T2–T5, user themes, variants, hidden parts", () => {
     const body = doc.slice(doc.indexOf("\n## Root"));
     expect(body.length).toBeGreaterThan(1000); // the slice itself works
-    const gone = ["data-fx-", ".mp-shape", ".mp-waveform", ".mp-wave-", ".mp-fx-filters", ".mp-flow", ".mp-debris", "--mp-beat", "--mp-flap-", "| `fx` |", "src/fx", "mp-art-duotone", "t2-artwork", "t3-pill", "t4-extreme", "t5-kinetic"];
+    const gone = ["data-fx-", ".mp-shape", ".mp-waveform", ".mp-wave-", ".mp-fx-filters", ".mp-flow", ".mp-debris", "--mp-beat", "--mp-flap-", "| `fx` |", "src/fx", "mp-art-duotone", "t2-artwork", "t3-pill", "t4-extreme", "t5-kinetic",
+      // P1b
+      "data-hide-", "Hidden parts", "| `controls` |", "| `layouts` |", "## Variants", "variant validator", "variant.ts", "variant.test",
+      "userThemes", "liveThemes", "themes.rs", "theme_watch", "user_themes", "themeMenu", "asset protocol", "User themes", "Reset appearance"];
     expect(gone.filter((name) => body.includes(name))).toEqual([]);
   });
 

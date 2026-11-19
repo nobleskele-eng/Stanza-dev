@@ -4464,3 +4464,103 @@ one of the skin layers (PLAN.md §4b), so nothing structural changes.
   - Your own saved theme is T1, so your next launch won't exercise the T2–T5 path. It was exercised above.
 - **Next:** P1b: user themes, variants and their Rust side go, the saved setting shrinks to the pet's (yours carried
   over), and the pet on by default (D25, a default you haven't confirmed: re-asked there).
+
+## 2026-11-18 — P1b: user themes, variants and the theme picker removed; the pet has its own setting, on by default
+
+- **Your call (D25):** "Yes, on by default". Your own saved pet is off, so it stays off: you didn't ask to switch
+  yours on.
+- **The saved setting** (`src/companion/setting.ts`, new):
+  - The pet has its own key, `mp.companion.v1`: `{ on, skin, palette, accessory }`.
+  - At the first launch it reads the companion out of the old `mp.appearance.v1`, whatever its theme. It saves that
+    under the new key and only then removes the old one, so a failed save never loses it.
+  - Nothing saved, an old appearance with no companion, or anything unreadable gives the default: the pilcrow, on.
+  - Each field that doesn't check out falls back to the default's, so an invalid `on` now means on (it meant off).
+  - The settings window only reads (`readCompanion`); the player is still the only writer.
+- **Gone (code):**
+  - `src/theme/userThemes.ts`, `liveThemes.ts`, `appearance.ts` and their tests.
+  - The variant model: `Variant`, `validateVariant`, `emptyVariant`, `variantToDom`, `validateValue`,
+    `checkVariantContrast`, `HIDEABLE_PARTS`, `isAppProvided`.
+  - The Player's `overrides` and `hidden` props, so `data-hide-*` and `structure.css`'s rules for it.
+  - T1's `controls`, and `layouts` from the manifest's type: nothing read them.
+  - The dev harness's variant box.
+  - The theme list in the right-click menu, which now starts with the pet's on/off picture.
+  - The settings window's themes section, Reset appearance and its question, with their styles and copy keys, and
+    the bridge's `settings:reset`.
+  - The launch step that listed the user themes before the first paint (one IPC call): the player paints at once now.
+- **Renamed, since the old names described what's gone:**
+  - `variant.ts` → `manifest.ts`: what's left is the contract version, the manifest's type and the shelf rule.
+  - `themeMenu.ts` → `contextMenu.ts` (`installContextMenu`).
+  - The player's report to the settings window, `appearance:changed` → `companion:changed`, now carrying the setting
+    itself. Both windows run the same bundle, so nothing else used the old name.
+- **Rust:**
+  - Gone: `themes.rs` and `theme_watch.rs` (the folder scan and the watcher, with their 18 tests), the `notify`
+    crate, Tauri's `protocol-asset` feature and the asset protocol's scope.
+  - Gone from the CSP: `blob:` in `style-src` (the loader's sheet), and `http://asset.localhost asset:` in `style-src`,
+    `img-src` and `font-src`.
+- **Fixtures:** `dev/fixtures/user-themes` and `user-theme-edits`, with `e2e/user-themes.spec.ts`.
+- **Kept, on purpose:**
+  - The settings window's rail, with one tab now. It's your design (A); I didn't redesign it. Say if you'd rather
+    drop the rail until there's a second section.
+  - COPY.md's theme, Reset and customizer slots: P1c clears COPY.md.
+- **Tests rewritten:**
+  - Unit: `setting.test.ts` (new) takes the companion cases from `appearance.test.ts`, plus the carry-over: every
+    old theme including retired and user ones, an old record with no companion or unreadable, the new key winning,
+    a failed save keeping the old key, reading never writing.
+  - `manifest.test.ts` keeps the shelf rule and checks T1 has no `controls`.
+  - `production.spec.ts`: an old appearance gives back only its pet (T1 as shipped, nothing hidden or overridden, the
+    old key gone); an unreadable setting gives the default, on; a retired theme with its pet off opens at T1's
+    340 × 600. The menu is now the pet's on/off picture (awake by default), its picker and the gear. The theme
+    switch test is gone. Tests about the player alone (the corner pixel, the hit area, placement) save the pet off,
+    since its box would join them. The CPU check runs with the pet off and on.
+  - `companion-player.spec.ts`: "off by default" became "on by default": the window is T1 plus the pet's box on
+    every side, not moved, and saved so. The other tests save the pet in the new key.
+  - `settings.spec.ts`: one tab, the companion section first, the bridge's new report, no Reset. The nonsense-report
+    test starts from a saved non-default pet, so the field-by-field fallback (now to on) shows.
+  - `contract.spec.ts`: the hidden-parts test is gone. `contractDoc.test.ts` now also fails if the doc names anything
+    P1b removed outside its changelog.
+- **Bundle** (`npm run build`; before = P1a's build):
+  - main JS 354.05 → 339.91 kB (gzip 103.32 → 98.67);
+  - CSS 13.80 → 12.55 kB (gzip 3.32 → 3.04).
+- **Tests** (before = P1a's run, earlier today):
+  - `tsc` clean.
+  - Vitest 573 → **506** (24 → 22 files: the appearance, user-theme and live-reload tests gone, `setting.test.ts`
+    new).
+  - `cargo test` 35 → **17** (the 18 loader and watcher tests went with their modules).
+  - Playwright, Chromium + WebKit: 386 → 344 listed. Compared title by title with P1a's run: everything that went is
+    `e2e/user-themes.spec.ts`, a theme-switch or Reset test, or a test of the old format rewritten for the new one.
+  - `npm run tauri build -- --no-bundle`: OK, no warnings, check-fixtures-excluded OK.
+- **The first full run had two failures, neither in the product:**
+  - **WebKit, settings "a report that makes no sense":** a race my rewrite introduced. The old test clicked a tab
+    before the player's report, which gave the window time to start listening; the new one reported straight after
+    load, and WebKit attached the listener later, so the report was lost. The tests now wait for the window's hello,
+    which it sends once it listens. The "follows what the player reports" test had the same race and passed by luck.
+  - **Chromium, M2 gate × playing with volume:** `clock.pauseAt(t0 + 1000)` threw "Cannot fast-forward to the
+    past": the page took over a second to load before the clock was paused. I was running the old exe for the
+    real-exe baseline at the time. Passed alone (all 9 gate cases), and in the clean run below. Not changed: it's the
+    first time. If it recurs, the time-lapse should pause at a time read from the page, not at t0 + 1 s.
+  - **The clean full run:** **335 passed, 9 skipped, 0 failed** (344 listed, 6.4 minutes), nothing else running. The 9 skips are
+    the same WebKit ones as before, by design.
+- **Real exe (ran).** Your window-state file and both storage keys were backed up first. Nothing in Spotify was
+  pressed, no titles were logged, and the cursor never moved.
+  - **The baseline, with the P1a build:** your old appearance (191 characters: T1, the pilcrow, off), no new key yet,
+    the window at (2492, 583), 340 × 600. Your music was paused.
+  - **The P1b build, first launch: your pet carried over.** The old key was gone and the new one held
+    `{"on":false,"skin":"pilcrow","palette":"default","accessory":null}`, the same after a reload. T1 showed your
+    track, no console errors, and the window was unchanged.
+  - **The real right-click menu,** opened once with a bare `contextmenu` event and read through the Win32 helper:
+    4 entries, the on/off picture, the picker (a picture with its submenu), a separator and the gear picture. No
+    theme names, and it matches what the app asked Tauri for. Escape closed it; nothing was picked.
+  - **The pet, switched on for the check through the new key:** the window grew to 404 × 664 without moving. Your
+    music was paused, so it slept on the top and held perfectly still for 30 s, every pixel clean. A synthetic click
+    woke it and it went back to sleep, with no drag.
+  - **You moved the window during the check.** One `start_dragging` came from the page 29 s after a reload, while
+    my probe was only reading and before my click: a press on the card. It went to (2618, 372). I left it there: the
+    window-state file now differs from the backup only in that move, so I didn't put the old file back.
+  - **Put back:** both storage keys exactly as before (your old appearance, no new key), checked byte for byte, so
+    your own next launch does the carry-over. Stanza is closed.
+  - Not seen in the new build: the pet while music plays (yours was paused). The e2e covers it.
+- **Surprises:**
+  - An invalid `on` in a saved or reported setting now means on, because the default changed. The settings window's
+    "nonsense report" test now starts from a saved non-default pet, so the fallback shows.
+- **Next:** P1c, the last of clearing the ground: THEME_CONTRACT.md becomes `docs/HOME.md`, the cascade layers and
+  layouts shrink to what's left, and COPY.md's theme, effect, customizer and snippet slots go.

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { MockAdapter } from "../adapters/mockAdapter";
-import { DEFAULT_THEME, MANIFESTS } from "../theme/registry";
-import { emptyVariant, validateVariant } from "../theme/variant";
+import { DEFAULT_THEME } from "../theme/registry";
 import { Player, type Layout } from "../player/Player";
 import { PlayerStore, interpolatePositionMs } from "../store/playerStore";
 import type { NowPlaying } from "../types/player";
@@ -69,8 +68,6 @@ function FullHarness() {
   const [snapshot, setSnapshot] = useState<NowPlaying>(store.getSnapshot());
   const [now, setNow] = useState(Date.now());
   const [theme, setTheme] = useState(DEFAULT_THEME);
-  const [variantText, setVariantText] = useState("");
-  const [variantReport, setVariantReport] = useState("");
   const layout = THEMES.find((t) => t.id === theme)?.layout ?? "strip";
 
   useEffect(() => {
@@ -119,36 +116,6 @@ function FullHarness() {
             {t.id} ({t.layout})
           </label>
         ))}
-      </fieldset>
-
-
-      <fieldset>
-        <legend>variant JSON (dev only; validated against the selected theme, issues shown as raw codes)</legend>
-        <textarea
-          rows={6}
-          cols={60}
-          value={variantText}
-          placeholder={JSON.stringify(emptyVariant(MANIFESTS[theme]))}
-          onChange={(e) => setVariantText(e.target.value)}
-        />
-        <div>
-          <button
-            onClick={() => {
-              let parsed: unknown;
-              try {
-                parsed = JSON.parse(variantText);
-              } catch {
-                setVariantReport("not-json");
-                return;
-              }
-              const r = validateVariant(parsed, MANIFESTS[theme]);
-              setVariantReport(r.issues.length ? r.issues.map((i) => `${i.code}@${i.path}`).join(", ") : "ok");
-            }}
-          >
-            apply variant
-          </button>{" "}
-          <span data-testid="variant-report">{variantReport}</span>
-        </div>
       </fieldset>
 
       <button onClick={() => store.playPause()}>play/pause</button>

@@ -1,7 +1,7 @@
 /* Structural contract layer (docs/THEME_CONTRACT.md) — always loaded, independent
    of which theme is active. Defines default grid placement per data-layout (themes
-   may override with their own grid-template-areas per the "grid-child rule") and
-   the data-hide-<part> mechanism. Colors/fonts/motion are theme-authored, not here. */
+   may override with their own grid-template-areas per the "grid-child rule"). Colors/fonts/motion are
+   theme-authored, not here. (Until P1b it also held the data-hide-<part> rules, which only variants used.) */
 
 .mp-root {
   display: inline-block;
@@ -85,23 +85,6 @@
 /* Idle / error replace the whole content stack but never the badge row. */
 .mp-root[data-layout="card"] .mp-empty,
 .mp-root[data-layout="card"] .mp-error { grid-area: 1 / 1 / 8 / 2; min-width: 0; }
-
-/* --- data-hide-<part>: customizer support (D14), never for .mp-source-badge or artwork ---
-   `!important`: the owner hid it, so no theme brings it back. Every theme gives .mp-controls and .mp-volume-wrap
-   `display: flex` (T4 gives .mp-title a display too), which beat this rule before M3 L1 by specificity and would
-   beat it now by layer order (base < theme). An important declaration in base outranks the theme and user layers,
-   important or not (DECISIONS.md, M3 L1). */
-.mp-root[data-hide-title] .mp-title,
-.mp-root[data-hide-artist] .mp-artist,
-.mp-root[data-hide-album] .mp-album,
-.mp-root[data-hide-progress] .mp-progress,
-.mp-root[data-hide-time] .mp-time-current,
-.mp-root[data-hide-time] .mp-time-total,
-.mp-root[data-hide-controls] .mp-controls,
-.mp-root[data-hide-volume] .mp-volume-wrap,
-.mp-root[data-hide-link-out] .mp-link-out {
-  display: none !important;
-}
 
 /* Baseline visible keyboard focus (Phase 3 gate) — themes may restyle, not remove. */
 .mp-root button:focus-visible,

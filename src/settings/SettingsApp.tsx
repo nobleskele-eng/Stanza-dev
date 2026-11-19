@@ -1,30 +1,27 @@
 // The settings window (M3 L4a; design A "Index", DECISIONS.md 2026-11-08): a rail of sections, one shown at a time.
-// L4a: the companion section and Reset appearance; the themes section's previews come in L4b. Every word comes from
-// docs/COPY.md (missing ones show [NEEDS COPY]). It never changes the appearance itself: it asks the player window,
-// which owns it, and shows what the player reports back (src/settings/bridge.ts).
+// One section is left, the companion: the themes section and Reset appearance went with the theme system in P1b
+// (PLAN.md D20), and the rail stays as designed. Every word comes from docs/COPY.md (missing ones show [NEEDS COPY]).
+// It never changes the setting itself: it asks the player window, which owns it, and shows what the player reports
+// back (src/settings/bridge.ts).
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { dress } from "../companion/accessory";
 import { SKINS } from "../companion/registry";
+import { pickCompanion, readCompanion, type CompanionSetting } from "../companion/setting";
 import { Sprite } from "../companion/Sprite";
 import { accessoryName, copy, paletteName, skinName } from "../copy";
-import { APPEARANCE_STORAGE_KEY, pickCompanion, type CompanionSetting } from "../theme/appearance";
 import { MENU_ICON_SKIN } from "../window/companionIcon";
-import { companionPickerEntries, type PickerPicture } from "../window/themeMenu";
-import { askCompanion, askReset, followPlayer, parseView, type SettingsView } from "./bridge";
+import { companionPickerEntries, type PickerPicture } from "../window/contextMenu";
+import { askCompanion, followPlayer } from "./bridge";
 
-type Section = "themes" | "companion";
-const SECTIONS: readonly { id: Section; label: () => string }[] = [
-  { id: "themes", label: () => copy("settingsThemes") },
-  { id: "companion", label: () => copy("settingsCompanion") },
-];
+type Section = "companion";
+const SECTIONS: readonly { id: Section; label: () => string }[] = [{ id: "companion", label: () => copy("settingsCompanion") }];
 
-/** What the player last saved (the windows share storage): shown until the player answers. */
-function lastSaved(): SettingsView {
+/** What the player last saved (the windows share storage), only read: shown until the player answers. */
+function lastSaved(): CompanionSetting {
   try {
-    const raw = window.localStorage.getItem(APPEARANCE_STORAGE_KEY);
-    return parseView(raw ? JSON.parse(raw) : null);
+    return readCompanion(window.localStorage);
   } catch {
-    return parseView(null);
+    return readCompanion(null);
   }
 }
 
@@ -85,26 +82,11 @@ function CompanionSection({ companion }: { companion: CompanionSetting }) {
   );
 }
 
-/** L4a: the heading and Reset appearance; the theme previews arrive in L4b. */
-function ThemesSection({ onReset }: { onReset: () => void }) {
-  return (
-    <>
-      <h1 className="st-heading">{copy("settingsThemes")}</h1>
-      <div className="st-foot">
-        <button type="button" className="st-btn st-danger" onClick={onReset}>
-          {copy("settingsReset")}
-        </button>
-      </div>
-    </>
-  );
-}
-
 export function SettingsApp() {
-  const [view, setView] = useState(lastSaved);
-  const [section, setSection] = useState<Section>("themes");
+  const [companion, setCompanion] = useState(lastSaved);
+  const [section, setSection] = useState<Section>("companion");
   const tabs = useRef(new Map<Section, HTMLButtonElement>());
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => followPlayer(setView), []);
+  useEffect(() => followPlayer(setCompanion), []);
 
   // A vertical tab list: arrows move between sections (and show them), Home and End jump to the ends.
   const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
@@ -139,28 +121,8 @@ export function SettingsApp() {
         ))}
       </div>
       <section className="st-main" role="tabpanel" id={`st-panel-${section}`} aria-labelledby={`st-tab-${section}`}>
-        {section === "themes" ? <ThemesSection onReset={() => dialog.current?.showModal()} /> : <CompanionSection companion={view.companion} />}
+        <CompanionSection companion={companion} />
       </section>
-      <dialog className="st-dialog" ref={dialog} aria-labelledby="st-reset-question">
-        <p className="st-question" id="st-reset-question">
-          {copy("settingsResetQuestion")}
-        </p>
-        <div className="st-actions">
-          <button type="button" className="st-btn" autoFocus onClick={() => dialog.current?.close()}>
-            {copy("settingsResetCancel")}
-          </button>
-          <button
-            type="button"
-            className="st-btn st-danger"
-            onClick={() => {
-              void askReset();
-              dialog.current?.close();
-            }}
-          >
-            {copy("settingsResetConfirm")}
-          </button>
-        </div>
-      </dialog>
     </div>
   );
 }

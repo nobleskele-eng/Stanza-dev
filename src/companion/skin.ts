@@ -1,6 +1,6 @@
 // Companion skin format, version 2 (docs/COMPANION.md; PLAN.md §4b). A skin is one creature: its
 // grid, palettes and the frames of every required animation. Validation returns machine codes and
-// paths, never prose (displayed strings come from COPY.md, CLAUDE.md), like src/theme/variant.ts.
+// paths, never prose (displayed strings come from COPY.md, CLAUDE.md), like src/theme/manifest.ts.
 
 export const SKIN_FORMAT = 2;
 

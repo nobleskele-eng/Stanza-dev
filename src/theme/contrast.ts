@@ -1,5 +1,5 @@
-// WCAG 2.x contrast helpers (PLAN.md Phase 3 gate: text meets AA 4.5:1; D14: the
-// customizer warns when --mp-fg on --mp-bg falls below AA).
+// WCAG 2.x contrast helpers (PLAN.md Phase 3 gate: text meets AA 4.5:1, e2e/matrix.spec.ts; the palette's
+// guaranteed-AA foreground, palette.ts). The customizer's warning (D14) went with the variants in P1b.
 
 export type Rgb = [number, number, number];
 

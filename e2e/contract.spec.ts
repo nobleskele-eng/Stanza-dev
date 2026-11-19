@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { fixtures } from "../dev/fixtures/nowPlaying";
-import { HIDEABLE_PARTS } from "../src/theme/variant";
 
 // docs/THEME_CONTRACT.md is the source of truth. These tests read it and compare it with
 // what the player really renders, so the doc can't quietly drift from the code.
@@ -81,8 +80,8 @@ test("Root attribute list == every data-* attribute the player sets (incl. data-
   expect([...rendered].sort()).toEqual([...documentedRootAttrs].sort());
 });
 
-test("the doc's stated contract version matches variant.ts and every theme.json", async () => {
-  const { CONTRACT_VERSION } = await import("../src/theme/variant");
+test("the doc's stated contract version matches manifest.ts and every theme.json", async () => {
+  const { CONTRACT_VERSION } = await import("../src/theme/manifest");
   const m = /Contract version: (\d+)\*\*/.exec(contract);
   expect(m, "doc has a **Contract version: N** line").toBeTruthy();
   expect(Number(m![1])).toBe(CONTRACT_VERSION);
@@ -239,40 +238,6 @@ test("layers: user beats theme beats base for ordinary declarations, whatever th
   expect(await color()).toBe("rgb(4, 5, 6)");
   await page.addStyleTag({ content: `@layer user { .mp-title { color: rgb(7, 8, 9); } }` });
   expect(await color()).toBe("rgb(7, 8, 9)");
-});
-
-// What `data-hide-<part>` hides (THEME_CONTRACT.md "Hidden parts"); keys checked against HIDEABLE_PARTS by the test.
-const HIDE_TARGETS: Record<string, string[]> = {
-  title: [".mp-title"],
-  artist: [".mp-artist"],
-  album: [".mp-album"],
-  progress: [".mp-progress"],
-  time: [".mp-time-current", ".mp-time-total"],
-  controls: [".mp-controls"],
-  volume: [".mp-volume-wrap"],
-  "link-out": [".mp-link-out"],
-};
-
-test("data-hide-<part> hides the part in every theme, whatever display the theme gives it (M3 L1)", async ({ page }) => {
-  expect(Object.keys(HIDE_TARGETS).sort()).toEqual([...HIDEABLE_PARTS].sort());
-  for (const { id, json } of THEMES) {
-    await open(page, "with link-out (permalink)", json.layout, id);
-    for (const part of HIDEABLE_PARTS) {
-      const r = await page.evaluate(
-        ([part, selectors]) => {
-          const root = document.querySelector(".mp-root")!;
-          const els = selectors.flatMap((s) => [...document.querySelectorAll(s)]);
-          root.setAttribute(`data-hide-${part}`, "");
-          const shown = els.filter((el) => getComputedStyle(el).display !== "none").map((el) => el.className);
-          root.removeAttribute(`data-hide-${part}`);
-          return { found: els.length, shown };
-        },
-        [part, HIDE_TARGETS[part]] as const,
-      );
-      expect(r.found, `${id}: the fixture renders every ${part} part`).toBe(HIDE_TARGETS[part].length);
-      expect(r.shown, `${id}: data-hide-${part}`).toEqual([]);
-    }
-  }
 });
 
 const CONTROL_SELECTORS = [".mp-btn-prev", ".mp-btn-play", ".mp-btn-next", ".mp-btn-lyrics", ".mp-volume-wrap", ".mp-link-out"];

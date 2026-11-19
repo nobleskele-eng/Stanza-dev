@@ -1,8 +1,6 @@
 mod hit_region;
 mod settings_window;
 mod spotify;
-mod theme_watch;
-mod themes;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -14,7 +12,7 @@ fn greet(name: &str) -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        // Position only: size comes from the active theme's theme.json `window` (set from the
+        // Position only: size comes from T1's theme.json `window` and the pet's margin (set from the
         // frontend), and frame/visibility from tauri.conf.json. Restoring all flags would bring
         // back a stale saved size and `decorated: true` from before the frameless window.
         .plugin(
@@ -27,8 +25,6 @@ pub fn run() {
         .setup(|app| {
             hit_region::spawn_poller(app.handle().clone(), "main");
             spotify::start(app.handle());
-            // Live reload of user themes (M3 L3): tells the frontend when a theme folder changes.
-            theme_watch::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -42,7 +38,6 @@ pub fn run() {
             spotify::spotify_volume,
             spotify::spotify_set_volume,
             spotify::spotify_show_window,
-            themes::user_themes,
             settings_window::open_settings,
         ])
         // The player is the app: closing it quits, settings window open or not (M3 L4).

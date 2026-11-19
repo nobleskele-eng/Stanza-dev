@@ -2,29 +2,7 @@ import { Image } from "@tauri-apps/api/image";
 import { describe, expect, it } from "vitest";
 import { NEEDS_COPY } from "../copy";
 import { SKINS } from "../companion/registry";
-import { MANIFESTS } from "../theme/registry";
-import type { ThemeManifest } from "../theme/variant";
-import { companionMenuItem, companionPickerEntries, themeMenuEntries } from "./themeMenu";
-
-describe("themeMenuEntries", () => {
-  it("lists every theme in registry order by its own name, only the active one checked", () => {
-    // T1 is the one bundled theme since P1a; a user theme comes after it (App.tsx merges them in that order).
-    const themes = { ...MANIFESTS, "user-theme": { ...MANIFESTS["t1-default"], id: "user-theme", name: "Paper" } };
-    const entries = themeMenuEntries(themes, "user-theme");
-    expect(entries.map((e) => e.id)).toEqual(["t1-default", "user-theme"]);
-    expect(entries.map((e) => e.text)).toEqual([MANIFESTS["t1-default"].name, "Paper"]);
-    expect(entries.filter((e) => e.checked).map((e) => e.id)).toEqual(["user-theme"]);
-    expect(themeMenuEntries(MANIFESTS, "t1-default")).toEqual([{ id: "t1-default", text: MANIFESTS["t1-default"].name, checked: true }]);
-  });
-
-  it("a theme with a missing or blank name shows [NEEDS COPY], never its id", () => {
-    const base = MANIFESTS["t1-default"];
-    const nameless = { ...base, id: "user-theme", name: undefined } as unknown as ThemeManifest;
-    const blank = { ...base, id: "blank-theme", name: "  " };
-    const entries = themeMenuEntries({ "user-theme": nameless, "blank-theme": blank }, "user-theme");
-    expect(entries.map((e) => e.text)).toEqual([NEEDS_COPY, NEEDS_COPY]);
-  });
-});
+import { companionMenuItem, companionPickerEntries } from "./contextMenu";
 
 describe("companionMenuItem", () => {
   const act = () => {};

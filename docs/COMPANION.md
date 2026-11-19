@@ -29,10 +29,12 @@ Status (M2 D2c): the renderer, the validator, the registry, the brain (`src/comp
 - **Choosing (C6a):** the right-click menu's companion items are pictures with no text (your call). First the on/off
   cassette, awake when on. Then a submenu labelled with your creature, holding the three species and then your
   species in each of its palettes. The chosen species and palette are drawn awake, the rest asleep. Picking one turns
-  the companion on as that creature, and the choice is saved app-wide (`pickCompanion`, `src/theme/appearance.ts`).
+  the companion on as that creature, and the choice is saved app-wide (`pickCompanion`, `src/companion/setting.ts`;
+  its own key, `mp.companion.v1`, since P1b, carried over once from the old appearance).
   A palette belongs to its species, so a new species starts in its default palette. The test dummy isn't offered
   (`SPECIES`, `src/companion/registry.ts`), though a stored one still loads for the lab and the tests.
-- The production player shows the companion when it's turned on (C2b), travelling the card's whole outline (C3b).
+- The production player shows the companion when it's on (C2b; on by default since P1b, D25: it was opt-in), travelling
+  the card's whole outline (C3b).
   It can be clicked, picked up and dropped there too (C4b, contract v9): it avoids `.mp-artwork`, and its box is part
   of the window's hit region.
 - It has a shelf inside the card in T1 (C5b, contract v10): `theme.json` `companion.shelf` declares one level with

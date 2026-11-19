@@ -1,33 +1,16 @@
-// The theme picker, first cut (docs/DECISIONS.md, Slice 4): right-click the player for a native menu
-// listing every theme by its theme.json `name`, the active one checked. The names are the menu's only
-// text, so it needs no other copy; the companion item after them is an icon (companionIcon.ts), and so is its picker
-// (C6a): a submenu of pictures, every species, the current one's palettes and what it can wear (D2c), the chosen ones
-// awake. Last, a gear picture opens the settings window (M3 L4), where the previews are (L4b).
-// No-op outside Tauri, where the browser's own context menu stays.
+// The right-click menu (docs/DECISIONS.md, Slice 4; called themeMenu.ts until P1b): a native menu of pictures. First
+// the companion's on/off item, the cassette awake or asleep (companionIcon.ts), then its picker (C6a): a submenu of
+// pictures, every species, the current one's palettes and what it can wear (D2c), the chosen ones awake. Last, a gear
+// picture opens the settings window (M3 L4). Until P1b it began with the themes by name; they went with the theme
+// system (PLAN.md D20). No-op outside Tauri, where the browser's own context menu stays.
 import { isTauri } from "@tauri-apps/api/core";
 import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { Image } from "@tauri-apps/api/image";
 import { Menu, Submenu, type MenuOptions } from "@tauri-apps/api/menu";
 import { SKINS, SPECIES } from "../companion/registry";
-import { copy, NEEDS_COPY } from "../copy";
-import type { ThemeManifest } from "../theme/variant";
+import { copy } from "../copy";
 import { MENU_ICON_SKIN, menuIconScale, skinMenuIcon } from "./companionIcon";
 import { gearMenuIcon } from "./gearIcon";
-
-export interface ThemeMenuEntry {
-  id: string;
-  text: string;
-  checked: boolean;
-}
-
-/** Registry order, the active theme checked; a theme without a name shows [NEEDS COPY], never its id. */
-export function themeMenuEntries(manifests: Record<string, ThemeManifest>, active: string): ThemeMenuEntry[] {
-  return Object.entries(manifests).map(([id, m]) => ({
-    id,
-    text: m.name?.trim() || NEEDS_COPY,
-    checked: id === active,
-  }));
-}
 
 /**
  * The companion's on/off item: the cassette awake or asleep, with no text, once its icon image exists. Without one
@@ -89,9 +72,9 @@ export interface CompanionMenu {
 }
 
 /**
- * Any context-menu request in the window (right-click, or Shift+F10 / the Menu key) opens the theme menu at
- * that point. The last menu stays alive after its popup returns so its item action can still fire; it is
- * closed at the start of the next request. Returns the cleanup.
+ * Any context-menu request in the window (right-click, or Shift+F10 / the Menu key) opens the menu at that point.
+ * The last menu stays alive after its popup returns so its item action can still fire; it is closed at the start of
+ * the next request. Returns the cleanup.
  *
  * Strictly one step at a time (docs/DECISIONS.md, Slice 4): Tauri's `popup` holds the webview's resource
  * table until the native menu closes, while `new` and `close` are main-thread commands that need that table.
@@ -100,15 +83,11 @@ export interface CompanionMenu {
  * requests arriving meanwhile are dropped. `popup` resolves only once the menu has closed (Windows; macOS
  * untested).
  *
- * The themes are read at each request (`getManifests`), so themes added or edited while the app runs (M3 L3) show
- * without installing the menu again. Removed while its menu is open, it closes that menu and its pictures once the
- * popup has returned (sooner is the deadlock above).
+ * The companion is read at each request, so the menu always shows it as it is now. Removed while its menu is open,
+ * it closes that menu and its pictures once the popup has returned (sooner is the deadlock above).
  */
-export function installThemeMenu(
-  getManifests: () => Record<string, ThemeManifest>,
-  getActive: () => string,
-  onPick: (id: string) => void,
-  companion?: CompanionMenu,
+export function installContextMenu(
+  companion: CompanionMenu,
   /** The settings window (M3 L4): a gear picture at the end of the menu opens it. */
   onSettings?: () => void,
   doc: Document = document,
@@ -184,24 +163,18 @@ export function installThemeMenu(
     e.preventDefault();
     if (busy) return;
     busy = true;
-    const items: MenuOptions["items"] = themeMenuEntries(getManifests(), getActive()).map(({ id, text, checked }) => ({
-      text,
-      checked,
-      action: () => onPick(id),
-    }));
-    const on = companion?.isOn() ?? false;
+    const items: MenuOptions["items"] = [];
+    const on = companion.isOn();
     release()
       .then(async () => {
-        if (companion) {
-          // The on/off cassette first (its picture is the first one made), then the picker.
-          const icon = await iconFor({ skin: MENU_ICON_SKIN, palette: "default", accessory: null, awake: on });
-          items.push({ item: "Separator" }, companionMenuItem(on, icon, () => companion.toggle()));
-          const sub = await picker(companion).catch((err) => {
-            console.error("companion picker failed", err);
-            return null;
-          });
-          if (sub) items.push(sub);
-        }
+        // The on/off cassette first (its picture is the first one made), then the picker.
+        const icon = await iconFor({ skin: MENU_ICON_SKIN, palette: "default", accessory: null, awake: on });
+        items.push(companionMenuItem(on, icon, () => companion.toggle()));
+        const sub = await picker(companion).catch((err) => {
+          console.error("companion picker failed", err);
+          return null;
+        });
+        if (sub) items.push(sub);
         if (onSettings) {
           // Last: the gear picture, with words only if the picture failed (COPY.md "Settings menu item").
           const icon = await gear();
@@ -213,7 +186,7 @@ export function installThemeMenu(
         menu = m;
         return m.popup(new LogicalPosition(e.clientX, e.clientY));
       })
-      .catch((err) => console.error("theme menu failed", err))
+      .catch((err) => console.error("context menu failed", err))
       .finally(() => {
         busy = false;
         if (removed) void dispose();

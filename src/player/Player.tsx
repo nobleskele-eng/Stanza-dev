@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { CompanionLayer } from "../companion/CompanionLayer";
 import type { Skin } from "../companion/skin";
-import type { ShelfDeclaration } from "../theme/variant";
+import type { ShelfDeclaration } from "../theme/manifest";
 import { copy } from "../copy";
 import { extractPaletteFromUrl, type ArtPalette } from "../theme/palette";
 import type { NowPlaying } from "../types/player";
@@ -18,10 +18,6 @@ interface PlayerProps {
   /** Active theme id (contract v2, DECISIONS.md 2026-09-22) — lets a theme scope its
    * CSS to itself via `[data-theme]`, needed once two themes can share one `layout`. */
   theme: string;
-  /** Variant token overrides, applied as inline custom properties on `.mp-root` (PLAN.md §4). */
-  overrides?: Record<string, string>;
-  /** Variant-hidden parts, as `data-hide-<part>` attributes on `.mp-root`. */
-  hidden?: readonly string[];
   platform: Platform;
   onPlayPause?: () => void;
   onNext?: () => void;
@@ -45,8 +41,6 @@ export function Player({
   positionMs,
   layout,
   theme,
-  overrides,
-  hidden,
   platform,
   onPlayPause,
   onNext,
@@ -87,7 +81,6 @@ export function Player({
   const windowRef = useRef<HTMLDivElement>(null);
 
   const rootStyle = {
-    ...overrides,
     "--mp-progress": progress,
     ...(artPalette && {
       "--mp-art-1": artPalette.art1,
@@ -113,7 +106,6 @@ export function Player({
       data-cap-lyrics={caps.lyrics || undefined}
       data-title={hasTrack && track ? track.title : undefined}
       data-artist={hasTrack && track ? track.artist : undefined}
-      {...Object.fromEntries((hidden ?? []).map((p) => [`data-hide-${p}`, true]))}
       data-hover={hover || undefined}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}

@@ -3,7 +3,6 @@ import { expect, test, type Page } from "@playwright/test";
 import { fixtures } from "../dev/fixtures/nowPlaying";
 import type { SpotifyState, SpotifyVolume } from "../src/adapters/spotifyFeed";
 import { artPixelPx, spriteBoxPx } from "../src/companion/pixel";
-import { CONTRACT_VERSION } from "../src/theme/variant";
 
 // The companion in the production player (PLAN.md §4b, M2 C2b; THEME_CONTRACT.md "Companion (v7)"). The production
 // bundle in a fake Tauri, like production.spec.ts: what the bundle asks of the native window is checked here, whether
@@ -12,8 +11,8 @@ test.use({ baseURL: "http://localhost:4173" });
 // Every test builds its own page, so the long time-lapses can spread across workers instead of queueing in one.
 test.describe.configure({ mode: "parallel" });
 
-// Written out, like production.spec.ts: changing the key would discard every saved appearance.
-const APPEARANCE_STORAGE_KEY = "mp.appearance.v1";
+// Written out, like production.spec.ts: changing the key would lose every saved pet (src/companion/setting.ts, P1b).
+const COMPANION_STORAGE_KEY = "mp.companion.v1";
 // Registry order: T1 is the one bundled theme since P1a (PLAN.md D20). The loops below that took turns over the themes
 // now take them over the species, so every species still gets each check.
 const THEME_IDS = ["t1-default"];
@@ -152,15 +151,12 @@ const ipcCalls = (page: Page, cmd: string) =>
   page.evaluate((c) => (window as unknown as { __ipcCalls: IpcCall[] }).__ipcCalls.filter((x) => x.cmd === c), cmd);
 const emitSpotify = (page: Page, state: SpotifyState) =>
   page.evaluate((s) => (window as unknown as { __emit: (e: string, p: unknown) => void }).__emit("spotify:state", s), state);
-const saveAppearance = (page: Page, theme: string, companion: object) =>
-  page.addInitScript(
-    ([key, theme, layout, contract, companion]) =>
-      localStorage.setItem(
-        key as string,
-        JSON.stringify({ theme, variant: { theme, contract, layout, overrides: {}, hidden: [] }, companion }),
-      ),
-    [APPEARANCE_STORAGE_KEY, theme, themeJson(theme).layout, CONTRACT_VERSION, companion] as const,
-  );
+type Pet = { on: boolean; skin: string; palette: string; accessory?: string | null };
+/** Saves the pet's setting as the app does (src/companion/setting.ts), before every load of the page. */
+const savePet = (page: Page, pet: Pet) =>
+  page.addInitScript(([key, value]) => localStorage.setItem(key, value), [COMPANION_STORAGE_KEY, JSON.stringify({ accessory: null, ...pet })] as const);
+/** The pet's setting as saved now. */
+const storedPet = (page: Page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), COMPANION_STORAGE_KEY);
 
 type MenuItemArg = { text?: string; checked?: boolean; icon?: number; handler?: string; item?: string; items?: MenuItemArg[] };
 /** Right-clicks the card and returns the menu's items as the app sent them; the menu stays open. */
@@ -177,13 +173,12 @@ async function fireAndClose(page: Page, item: MenuItemArg) {
   await page.evaluate(() => (window as unknown as { __closeMenu: () => void }).__closeMenu());
 }
 /**
- * The companion's items, after the themes: a separator, the on/off cassette, then the picker (C6a). The picker is a
- * submenu made first as its own resource, its picture set on it with `set_icon` (an inline submenu with an icon is
- * read as a plain icon item by Tauri: DECISIONS.md C6a); here it's put back together as one item.
+ * The companion's items, first in the menu since the themes left it (P1b): the on/off cassette, then the picker (C6a).
+ * The picker is a submenu made first as its own resource, its picture set on it with `set_icon` (an inline submenu
+ * with an icon is read as a plain icon item by Tauri: DECISIONS.md C6a); here it's put back together as one item.
  */
 async function companionItems(page: Page, items: MenuItemArg[]) {
-  const [separator, toggle, ref, ...rest] = items.slice(THEME_IDS.length) as [MenuItemArg, MenuItemArg, unknown, ...unknown[]];
-  expect(separator).toEqual({ item: "Separator" });
+  const [toggle, ref, ...rest] = items as [MenuItemArg, unknown, ...unknown[]];
   // After them, the settings gear (M3 L4): a separator and a picture with no text.
   expect(rest).toEqual([{ item: "Separator" }, { text: "", icon: expect.any(Number), handler: expect.any(String) }]);
   expect(ref, "the picker, an existing submenu").toEqual([expect.any(Number), "Submenu"]);
@@ -204,16 +199,20 @@ async function toggleFromMenu(page: Page) {
 
 const last = <T>(xs: T[]) => xs[xs.length - 1];
 
-test("off by default: no companion part exists, the window is the theme's size and never moves", async ({ page }) => {
+test("on by default (D25): with nothing saved the pet is there, the window is the theme's plus its box on every side, it doesn't move, and that's saved", async ({ page }) => {
   await fakeTauri(page, spotifyState(Date.now()));
   await page.goto("/");
   await expect(page.locator(".mp-root")).toHaveAttribute("data-status", "playing");
-  await expect(page.locator(".mp-companion-layer, .mp-companion")).toHaveCount(0);
+  await expect(page.locator(".mp-companion")).toHaveCount(1);
+  const margin = await page.locator(".app-stage").evaluate((el) => parseFloat(getComputedStyle(el).paddingTop));
+  expect(margin).toBe(spriteBoxPx(skinGrid("pilcrow"), artPixelPx(await page.evaluate(() => devicePixelRatio))));
   const { width, height } = themeJson("t1-default").window;
-  await expect.poll(async () => last(await ipcCalls(page, "plugin:window|set_size"))?.args.value).toEqual({ Logical: { width, height } });
+  await expect
+    .poll(async () => last(await ipcCalls(page, "plugin:window|set_size"))?.args.value)
+    .toEqual({ Logical: { width: width + 2 * margin, height: height + 2 * margin } });
+  // A first launch has no restored position to keep, but nothing moves the window either: it grows right and down.
   expect(await ipcCalls(page, "plugin:window|set_position")).toEqual([]);
-  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), APPEARANCE_STORAGE_KEY);
-  expect(stored.companion).toMatchObject({ on: false, skin: "pilcrow" });
+  expect(await storedPet(page)).toEqual({ on: true, skin: "pilcrow", palette: "default", accessory: null });
 });
 
 /** Gives the page the size the app last asked of the native window, as Tauri would (logical px = CSS px here). */
@@ -223,6 +222,7 @@ async function applyWindowSize(page: Page) {
 }
 
 test("the menu turns it on and off: the parts come and go, the window grows by the pet's box on every side and back, the card stays put on screen, and it's saved", async ({ page }) => {
+  await savePet(page, { on: false, skin: "pilcrow", palette: "default" });
   await fakeTauri(page, spotifyState(Date.now()));
   const { width, height } = themeJson("t1-default").window;
   await page.setViewportSize({ width, height });
@@ -253,8 +253,7 @@ test("the menu turns it on and off: the parts come and go, the window grows by t
   await applyWindowSize(page);
   await expect.poll(async () => (await card.boundingBox())!.x).toBeCloseTo(x0 + margin, 5);
   expect((await card.boundingBox())!.y).toBeCloseTo(y0 + margin, 5);
-  let stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), APPEARANCE_STORAGE_KEY);
-  expect(stored.companion).toMatchObject({ on: true });
+  expect(await storedPet(page)).toMatchObject({ on: true });
 
   // Off again: the item shows the awake cassette now (another picture, made for this menu); everything goes back.
   const on = await toggleFromMenu(page);
@@ -268,12 +267,11 @@ test("the menu turns it on and off: the parts come and go, the window grows by t
   await applyWindowSize(page);
   await expect.poll(async () => (await card.boundingBox())!.x).toBeCloseTo(x0, 5);
   expect((await card.boundingBox())!.y).toBeCloseTo(y0, 5);
-  stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), APPEARANCE_STORAGE_KEY);
-  expect(stored.companion).toMatchObject({ on: false });
+  expect(await storedPet(page)).toMatchObject({ on: false });
 });
 
 test("the picker (C6a, D2c): pictures only, every species, the current one's palettes and what it can wear; a pick turns it on as that creature, saved, and the next menu shows it awake", async ({ page }) => {
-  await saveAppearance(page, "t1-default", { on: false, skin: "pilcrow", palette: "default" });
+  await savePet(page, { on: false, skin: "pilcrow", palette: "default" });
   await fakeTauri(page, spotifyState(Date.now()));
   await page.goto("/");
   await expect(page.locator(".mp-root")).toHaveAttribute("data-status", "playing");
@@ -295,7 +293,7 @@ test("the picker (C6a, D2c): pictures only, every species, the current one's pal
   /** The colours the pet is drawn in now, and the first colour of what it wears ("" for nothing). */
   const colours = () => page.locator(".mp-companion svg").evaluate((el) => (el as SVGElement).style.getPropertyValue("--mp-pet-1").trim());
   const worn = () => page.locator(".mp-companion svg").evaluate((el) => (el as SVGElement).style.getPropertyValue("--mp-acc-1").trim());
-  const stored = async () => (await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), APPEARANCE_STORAGE_KEY)).companion;
+  const stored = () => storedPet(page);
 
   // Off, pilcrow in its default palette, bare: the current species, palette and accessory are the label's own picture
   // (awake); every other picture differs from it and from each other.
@@ -375,7 +373,7 @@ test("the picker (C6a, D2c): pictures only, every species, the current one's pal
 
 test("wearing something (contract v12): saved worn, the sprite adds its slots, filled from --mp-acc-N, and the window is no bigger", async ({ page }) => {
   const scarf = skinJson("pilcrow").accessories!.scarf;
-  await saveAppearance(page, "t1-default", { on: true, skin: "pilcrow", palette: "default", accessory: "scarf" });
+  await savePet(page, { on: true, skin: "pilcrow", palette: "default", accessory: "scarf" });
   await fakeTauri(page, spotifyState(Date.now()));
   await page.goto("/");
   await expect(page.locator(".mp-companion")).toHaveCount(1);
@@ -395,7 +393,7 @@ test("wearing something (contract v12): saved worn, the sprite adds its slots, f
 });
 
 test("saved on, a launch sizes the window with the margin but doesn't move it (the restored position already has the margin)", async ({ page }) => {
-  await saveAppearance(page, "t1-default", { on: true, skin: "pilcrow", palette: "default" });
+  await savePet(page, { on: true, skin: "pilcrow", palette: "default" });
   await fakeTauri(page, spotifyState(Date.now()));
   await page.goto("/");
   await expect(page.locator(".mp-companion")).toHaveCount(1);
@@ -408,7 +406,7 @@ test("saved on, a launch sizes the window with the margin but doesn't move it (t
 });
 
 test("the parts match the contract: where they sit, what they carry, and that the pet takes the pointer and the hit region", async ({ page }) => {
-  await saveAppearance(page, "t1-default", { on: true, skin: "pilcrow", palette: "default" });
+  await savePet(page, { on: true, skin: "pilcrow", palette: "default" });
   await fakeTauri(page, spotifyState(Date.now()));
   await page.goto("/");
   await expect(page.locator(".mp-companion")).toHaveCount(1);
@@ -543,7 +541,7 @@ async function timeLapse(page: Page, theme: string, skin: string, { accessory = 
   const view = { width: width + 2 * margin, height: height + 2 * margin };
   await page.setViewportSize(view);
   const t0 = Date.now();
-  await saveAppearance(page, theme, { on: true, skin, palette: "default", accessory });
+  await savePet(page, { on: true, skin, palette: "default", accessory });
   await fakeTauri(page, spotifyState(t0, state), volume);
   await page.clock.install({ time: t0 });
   await page.goto("/");
@@ -797,7 +795,7 @@ test("it rides a moving card: when the window resizes and the card moves under i
   // Paused and under reduced motion, so nothing else in the card changes (no position ticks, no entry animations or
   // paused pulse, whose animationend re-measures too) and only the resize can set off a re-measure.
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await saveAppearance(page, "t1-default", { on: true, skin: "pilcrow", palette: "default" });
+  await savePet(page, { on: true, skin: "pilcrow", palette: "default" });
   await fakeTauri(page, spotifyState(Date.now(), { status: "paused" }));
   await page.goto("/"); // Playwright's 1280-px-wide page: the card is centred far from the left
   await expect(page.locator(".mp-companion")).toHaveCount(1);
@@ -830,7 +828,7 @@ for (const [t, theme] of THEME_IDS.entries())
 test(`under reduced motion the pet holds a still pose while the music plays, ${theme}`, async ({ page }) => {
   const t0 = Date.now();
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await saveAppearance(page, theme, { on: true, skin: SPECIES_IDS[t % SPECIES_IDS.length], palette: "default", accessory: [null, ...WEAR][t % (WEAR.length + 1)] });
+  await savePet(page, { on: true, skin: SPECIES_IDS[t % SPECIES_IDS.length], palette: "default", accessory: [null, ...WEAR][t % (WEAR.length + 1)] });
   await fakeTauri(page, spotifyState(t0));
   await page.clock.install({ time: t0 });
   await page.goto("/");

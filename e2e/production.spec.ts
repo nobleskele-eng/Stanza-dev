@@ -2,11 +2,19 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { fixtures } from "../dev/fixtures/nowPlaying";
 import type { SpotifyState, SpotifyVolume } from "../src/adapters/spotifyFeed";
-import { CONTRACT_VERSION } from "../src/theme/variant";
 
-// Written out rather than imported (appearance.ts pulls theme.json files in via the registry). Changing the key
-// silently discards every user's saved appearance, so this test should fail if it changes.
-const APPEARANCE_STORAGE_KEY = "mp.appearance.v1";
+// Written out rather than imported: changing a key would silently lose every user's saved pet, so these tests should
+// fail if one changes. Since P1b the pet's setting has its own key (src/companion/setting.ts); the appearance it was
+// carried over from had the old one.
+const COMPANION_STORAGE_KEY = "mp.companion.v1";
+const OLD_APPEARANCE_KEY = "mp.appearance.v1";
+const PET_OFF = { on: false, skin: "pilcrow", palette: "default", accessory: null };
+/** The pet off, saved before every load (it's on by default, D25): for the tests about the player alone. */
+const petOff = (page: import("@playwright/test").Page) =>
+  page.addInitScript(([key, value]) => localStorage.setItem(key, value), [COMPANION_STORAGE_KEY, JSON.stringify(PET_OFF)] as const);
+const T1 = JSON.parse(readFileSync(new URL("../themes/t1-default/theme.json", import.meta.url), "utf8")) as {
+  window: { width: number; height: number };
+};
 
 // The production bundle (no DEV harness) rendered in a page whose background is omitted.
 // The real window is transparent (S1 / PLAN.md D11), so anything the page paints behind
@@ -14,6 +22,7 @@ const APPEARANCE_STORAGE_KEY = "mp.appearance.v1";
 test.use({ baseURL: "http://localhost:4173" });
 
 test("nothing is painted behind the rounded player: corner pixel has no painted rectangle (only T1's faint ambient shadow)", async ({ page }) => {
+  await petOff(page); // the pet can stand on that corner
   await page.goto("/");
   const win = page.locator(".mp-window");
   await expect(win).toBeVisible();
@@ -37,37 +46,45 @@ test("nothing is painted behind the rounded player: corner pixel has no painted 
   expect(alpha, "alpha of pixel (0,0) at the window's rounded corner").toBeLessThanOrEqual(24);
 });
 
-test("the saved appearance is applied on launch: theme, layout, overrides, hidden parts", async ({ page }) => {
+test("of an appearance saved before P1b only its pet comes back: T1 as shipped, nothing hidden or overridden, the old key gone", async ({ page }) => {
   await page.goto("/");
+  const pet = { on: true, skin: "bookworm", palette: "kraft", accessory: "scarf" };
   await page.evaluate(
-    ([key, contract]) =>
+    ([oldKey, newKey, pet]) => {
+      localStorage.removeItem(newKey);
       localStorage.setItem(
-        key as string,
+        oldKey,
         JSON.stringify({
-          theme: "t1-default",
-          variant: { theme: "t1-default", contract, layout: "card", overrides: { "--mp-accent": "#123456" }, hidden: ["album"] },
+          theme: "t5-kinetic",
+          variant: { theme: "t5-kinetic", contract: 12, layout: "card", overrides: { "--mp-accent": "#123456" }, hidden: ["album"] },
+          companion: pet,
         }),
-      ),
-    [APPEARANCE_STORAGE_KEY, CONTRACT_VERSION] as const,
+      );
+    },
+    [OLD_APPEARANCE_KEY, COMPANION_STORAGE_KEY, pet] as const,
   );
   await page.reload();
 
   const root = page.locator(".mp-root");
   await expect(root).toHaveAttribute("data-theme", "t1-default");
   await expect(root).toHaveAttribute("data-layout", "card");
-  await expect(root).toHaveAttribute("data-hide-album");
-  expect(await root.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--mp-accent"))).toBe("#123456");
+  await expect(page.locator(".mp-companion")).toHaveCount(1);
+  expect(await root.evaluate((el) => [...el.attributes].map((a) => a.name).filter((n) => n.startsWith("data-hide-")))).toEqual([]);
+  expect(await root.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--mp-accent"))).toBe("");
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), OLD_APPEARANCE_KEY), "the old appearance, once carried over").toBeNull();
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), COMPANION_STORAGE_KEY)).toEqual(pet);
 });
 
-test("invalid stored appearance falls back to the default theme and is rewritten as valid data", async ({ page }) => {
+test("a saved pet that won't parse falls back to the default, on (D25), and is rewritten as valid data", async ({ page }) => {
   await page.goto("/");
-  await page.evaluate((key) => localStorage.setItem(key, "{not json"), APPEARANCE_STORAGE_KEY);
+  await page.evaluate((key) => localStorage.setItem(key, "{not json"), COMPANION_STORAGE_KEY);
   await page.reload();
 
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
-  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), APPEARANCE_STORAGE_KEY);
-  expect(stored.theme).toBe("t1-default");
-  expect(stored.variant.contract).toBe(CONTRACT_VERSION);
+  await expect(page.locator(".mp-companion")).toHaveCount(1);
+  await expect
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), COMPANION_STORAGE_KEY))
+    .toBe(JSON.stringify({ on: true, skin: "pilcrow", palette: "default", accessory: null }));
 });
 
 // --- Native window (Slice 2). Tauri's IPC is replaced by a recorder, so these check what the bundle *asks*
@@ -132,7 +149,9 @@ async function fakeTauri(page: import("@playwright/test").Page, opts: { spotify?
 const ipcCalls = (page: import("@playwright/test").Page, cmd: string) =>
   page.evaluate((c) => (window as unknown as { __ipcCalls: IpcCall[] }).__ipcCalls.filter((x) => x.cmd === c), cmd);
 
-test("in Tauri, launch sizes the window to the default theme's declared window (logical px)", async ({ page }) => {
+// With the pet on (the default, D25) the window also has its box on every side: companion-player.spec.ts.
+test("in Tauri, with the pet off, launch sizes the window to T1's declared window (logical px)", async ({ page }) => {
+  await petOff(page);
   await fakeTauri(page);
   await page.goto("/");
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
@@ -141,29 +160,27 @@ test("in Tauri, launch sizes the window to the default theme's declared window (
   ]);
 });
 
-test("in Tauri, a theme saved before P1a retired it opens T1 at T1's window, the companion kept, and is rewritten", async ({ page }) => {
+test("in Tauri, an appearance saved before P1b (a retired theme, its pet off) opens T1 at T1's window, the pet carried over", async ({ page }) => {
   await fakeTauri(page);
   await page.goto("/");
   const companion = { on: false, skin: "bookworm", palette: "default", accessory: null };
   await page.evaluate(
-    ([key, contract, companion]) =>
-      localStorage.setItem(
-        key as string,
-        JSON.stringify({ theme: "t5-kinetic", variant: { theme: "t5-kinetic", contract, layout: "card", overrides: {}, hidden: [] }, companion }),
-      ),
-    [APPEARANCE_STORAGE_KEY, CONTRACT_VERSION, companion] as const,
+    ([oldKey, newKey, companion]) => {
+      localStorage.removeItem(newKey);
+      localStorage.setItem(oldKey, JSON.stringify({ theme: "t5-kinetic", variant: { theme: "t5-kinetic", contract: 12, layout: "card", overrides: {}, hidden: [] }, companion }));
+    },
+    [OLD_APPEARANCE_KEY, COMPANION_STORAGE_KEY, companion] as const,
   );
   await page.reload();
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
+  await expect(page.locator(".mp-companion")).toHaveCount(0);
   await expect
     .poll(async () => (await ipcCalls(page, "plugin:window|set_size")).map((c) => c.args.value))
     .toEqual([{ Logical: { width: 340, height: 600 } }]);
-  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), APPEARANCE_STORAGE_KEY);
-  expect(stored).toEqual({
-    theme: "t1-default",
-    variant: { theme: "t1-default", contract: CONTRACT_VERSION, layout: "card", overrides: {}, hidden: [] },
-    companion,
-  });
+  expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), COMPANION_STORAGE_KEY)).toEqual(companion);
+  expect(await page.evaluate((key) => localStorage.getItem(key), OLD_APPEARANCE_KEY)).toBeNull();
+  // Nothing of the theme system is asked for any more (P1b): no user themes listed.
+  expect(await ipcCalls(page, "user_themes")).toEqual([]);
 });
 
 test("in Tauri, pressing the player drags the window; controls, right-clicks and outside the player don't", async ({ page }) => {
@@ -204,6 +221,7 @@ const playerBoxes = (page: import("@playwright/test").Page) =>
 
 test("in Tauri, the player's own boxes become the window's hit area, leaving the rest of the window click-through", async ({ page }) => {
   await page.setViewportSize({ width: 340, height: 600 }); // T1's declared window, as in the real app
+  await petOff(page); // the pet's box joins the hit area: companion-player.spec.ts
   await fakeTauri(page);
   await page.goto("/");
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
@@ -223,6 +241,7 @@ test("in Tauri, the player's own boxes become the window's hit area, leaving the
 // Production is idle-only until an adapter lands, and idle themes don't grow on hover (T3 revealed controls only
 // with a track), so this grows .mp-window directly: the same resize a hover-reveal or theme switch causes.
 test("in Tauri, the hit area follows the player when it grows and shrinks back", async ({ page }) => {
+  await petOff(page);
   await fakeTauri(page);
   await page.goto("/");
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
@@ -245,18 +264,12 @@ test("in Tauri, the hit area follows the player when it grows and shrinks back",
   await expect.poll(() => lastHitRegion(page)).toEqual(moved);
 });
 
-// --- Theme picker (Slice 4): right-click opens a native menu, created and shown over IPC. Picking an item is
-// simulated by firing its action channel, as Rust does when the user clicks it.
-const THEME_IDS = ["t1-default"]; // registry order: T1 is the one bundled theme since P1a
-const themeJson = (id: string) =>
-  JSON.parse(readFileSync(new URL(`../themes/${id}/theme.json`, import.meta.url), "utf8")) as {
-    name: string;
-    window: { width: number; height: number };
-  };
+// --- The right-click menu (Slice 4; its list of themes went in P1b): a native menu, created and shown over IPC.
+// Picking an item is simulated by firing its action channel, as Rust does when the user clicks it.
 type MenuItemArg = { text: string; checked: boolean; handler: string };
 const lastMenuItems = async (page: import("@playwright/test").Page) =>
   ((await ipcCalls(page, "plugin:menu|new")).at(-1)?.args.options as { items: MenuItemArg[] } | undefined)?.items;
-async function openThemeMenu(page: import("@playwright/test").Page) {
+async function openMenu(page: import("@playwright/test").Page) {
   const before = (await ipcCalls(page, "plugin:menu|popup")).length;
   const box = (await page.locator(".mp-window").boundingBox())!;
   await page.mouse.click(box.x + 20, box.y + 20, { button: "right" });
@@ -275,7 +288,7 @@ test("in Tauri, nothing touches menu resources while a menu is open, and the old
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
   const cmds = () => page.evaluate(() => (window as unknown as { __ipcCalls: IpcCall[] }).__ipcCalls.map((c) => c.cmd).filter((c) => /menu\||resources\|/.test(c)));
 
-  await openThemeMenu(page); // menu 1 is open: its popup has not returned
+  await openMenu(page); // menu 1 is open: its popup has not returned
   const box = (await page.locator(".mp-window").boundingBox())!;
   await page.mouse.click(box.x + 30, box.y + 30, { button: "right" });
   await page.keyboard.press("Shift+F10");
@@ -285,7 +298,7 @@ test("in Tauri, nothing touches menu resources while a menu is open, and the old
   expect(await cmds(), "extra requests while a menu is open are dropped").toEqual(one);
 
   await closeMenu(page);
-  await openThemeMenu(page);
+  await openMenu(page);
   expect(await cmds(), "close (awaited) -> new -> popup, never interleaved").toEqual([
     ...one,
     "plugin:resources|close",
@@ -296,22 +309,18 @@ test("in Tauri, nothing touches menu resources while a menu is open, and the old
   expect((await ipcCalls(page, "plugin:resources|close")).map((c) => c.args.rid)).toEqual([101, 100]);
 });
 
-test("in Tauri, right-click opens a native menu of every theme by name, the active one checked, at the click point", async ({ page }) => {
+test("in Tauri, right-click opens a native menu of pictures at the click point: the pet's on/off, its picker, the gear", async ({ page }) => {
   await fakeTauri(page);
   await page.goto("/");
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
   await page.evaluate(() => window.addEventListener("contextmenu", (e) => ((window as unknown as { __prevented: boolean }).__prevented = e.defaultPrevented)));
 
-  const all = (await openThemeMenu(page))!;
-  const items = all.slice(0, THEME_IDS.length);
-  expect(items.map((i) => i.text)).toEqual(THEME_IDS.map((id) => themeJson(id).name));
-  expect(items.map((i) => i.checked)).toEqual([true]);
-  expect(items.map((i) => i.text)).not.toContain("[NEEDS COPY]");
-  // Then the companion's on/off item (M2 C2b): the cassette asleep (it's off), an icon with no text and no check mark;
-  // then its picker (C6a), a submenu made as its own resource (companion-player.spec.ts checks it); last, the settings
-  // gear (M3 L4), a picture with no text (settings.spec.ts checks what it opens).
-  expect(all.slice(THEME_IDS.length)).toEqual([
-    { item: "Separator" },
+  const all = (await openMenu(page))!;
+  // No themes by name since P1b. First the companion's on/off item (M2 C2b): the cassette awake (it's on by default,
+  // D25), an icon with no text and no check mark; then its picker (C6a), a submenu made as its own resource
+  // (companion-player.spec.ts checks it); last, the settings gear (M3 L4), a picture with no text (settings.spec.ts
+  // checks what it opens).
+  expect(all).toEqual([
     { text: "", icon: 500, handler: expect.any(String) },
     [expect.any(Number), "Submenu"],
     { item: "Separator" },
@@ -328,72 +337,32 @@ test("in Tauri, right-click opens a native menu of every theme by name, the acti
   expect(await page.evaluate(() => (window as unknown as { __prevented: boolean }).__prevented), "the webview's own menu is suppressed").toBe(true);
 });
 
-// Picking a theme from the menu (switching, clearing the old overrides, saving, the window growing first) needs a
-// second theme: since P1a that's a user theme, so those tests live in e2e/user-themes.spec.ts.
-
-test("in Tauri, picking the theme already on screen changes nothing: nothing saved, no resize, overrides kept", async ({ page }) => {
-  await fakeTauri(page);
-  await page.addInitScript(
-    ([key, contract]) =>
-      localStorage.setItem(
-        key as string,
-        JSON.stringify({ theme: "t1-default", variant: { theme: "t1-default", contract, layout: "card", overrides: { "--mp-accent": "#123456" }, hidden: ["album"] } }),
-      ),
-    [APPEARANCE_STORAGE_KEY, CONTRACT_VERSION] as const,
-  );
-  await page.goto("/");
-  const root = page.locator(".mp-root");
-  await expect(root).toHaveAttribute("data-hide-album");
-  await expect.poll(async () => (await ipcCalls(page, "plugin:window|set_size")).length).toBe(1);
-  const before = await page.evaluate((key) => localStorage.getItem(key), APPEARANCE_STORAGE_KEY);
-  const [t1] = (await openThemeMenu(page))!;
-  expect(t1).toMatchObject({ text: themeJson("t1-default").name, checked: true });
-  await page.evaluate(([h]) => (window as unknown as { __fireChannel: (c: string, m: unknown) => void }).__fireChannel(h, "item"), [t1.handler]);
-  await closeMenu(page);
-  await page.waitForTimeout(300);
-  await expect(root).toHaveAttribute("data-hide-album");
-  expect(await root.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--mp-accent"))).toBe("#123456");
-  expect(await page.evaluate((key) => localStorage.getItem(key), APPEARANCE_STORAGE_KEY)).toBe(before);
-  expect((await ipcCalls(page, "plugin:window|set_size")).length).toBe(1);
-});
-
 // --- Placement (Slice 6): in its declared window the player is centred side to side and pinned to the top. Widths
-// never change with state, heights do (T1 244-572 px), so vertical centring would make the card jump.
-for (const id of THEME_IDS) {
-  test(`in its real window size, ${id}'s player is centred horizontally and pinned to the top`, async ({ page }) => {
-    const { window: size, layout } = JSON.parse(readFileSync(new URL(`../themes/${id}/theme.json`, import.meta.url), "utf8")) as {
-      window: { width: number; height: number };
-      layout: string;
-    };
-    await page.setViewportSize(size);
-    await page.goto("/");
-    await page.evaluate(
-      ([key, contract, theme, lay]) =>
-        localStorage.setItem(key as string, JSON.stringify({ theme, variant: { theme, contract, layout: lay, overrides: {}, hidden: [] } })),
-      [APPEARANCE_STORAGE_KEY, CONTRACT_VERSION, id, layout] as const,
-    );
-    await page.reload();
-    await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", id);
-    const box = (await page.locator(".mp-window").boundingBox())!;
-    expect(box.y, "top edge pinned").toBe(0);
-    expect(Math.abs(box.x - (size.width - box.width) / 2), "equal margin left and right").toBeLessThanOrEqual(0.5);
+// never change with state, heights do (T1 244-572 px), so vertical centring would make the card jump. With the pet
+// off: on, the window grows by its box on every side and the card sits that far in (companion-player.spec.ts).
+test("in its real window size, T1's player is centred horizontally and pinned to the top", async ({ page }) => {
+  const size = T1.window;
+  await petOff(page);
+  await page.setViewportSize(size);
+  await page.goto("/");
+  await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
+  const box = (await page.locator(".mp-window").boundingBox())!;
+  expect(box.y, "top edge pinned").toBe(0);
+  expect(Math.abs(box.x - (size.width - box.width) / 2), "equal margin left and right").toBeLessThanOrEqual(0.5);
 
-    if (id === "t1-default") {
-      // The Collage layer (.mp-root::before/::after, 300 px wide) bleeds 96 px past each card edge; the window has
-      // 30 px to spare on each side, so both overflow the window by the same amount (it used to be 96 left, 36 right).
-      const overflow = await page.evaluate((vw) => {
-        const root = document.querySelector(".mp-root")!;
-        const x = root.getBoundingClientRect().x;
-        const edge = (p: string) => {
-          const cs = getComputedStyle(root, p);
-          return { left: x + parseFloat(cs.left), right: x + parseFloat(cs.left) + parseFloat(cs.width) };
-        };
-        return { left: -edge("::before").left, right: edge("::after").right - vw };
-      }, size.width);
-      expect(Math.abs(overflow.left - overflow.right), JSON.stringify(overflow)).toBeLessThanOrEqual(1);
-    }
-  });
-}
+  // The Collage layer (.mp-root::before/::after, 300 px wide) bleeds 96 px past each card edge; the window has
+  // 30 px to spare on each side, so both overflow the window by the same amount (it used to be 96 left, 36 right).
+  const overflow = await page.evaluate((vw) => {
+    const root = document.querySelector(".mp-root")!;
+    const x = root.getBoundingClientRect().x;
+    const edge = (p: string) => {
+      const cs = getComputedStyle(root, p);
+      return { left: x + parseFloat(cs.left), right: x + parseFloat(cs.left) + parseFloat(cs.width) };
+    };
+    return { left: -edge("::before").left, right: edge("::after").right - vw };
+  }, size.width);
+  expect(Math.abs(overflow.left - overflow.right), JSON.stringify(overflow)).toBeLessThanOrEqual(1);
+});
 
 // --- Real playback (M1 R1): the bundle follows Rust's Spotify state (src-tauri/src/spotify). GSMTC itself is checked
 // in the real exe; these check what the bundle does with the states and events Rust sends. Track text is fixture data.
@@ -507,18 +476,16 @@ test("paused, the play icon pulses 3 times and then nothing animates; every new 
 });
 
 // --- CPU pass (2026-10-17): in the real transparent window a smooth endless animation costs ~10–20% of a core and
-// a low-rate stepped one about nothing. Every theme, with a playing track.
-for (const id of THEME_IDS) {
+// a low-rate stepped one about nothing. T1 with a playing track, the pet off and on (on is the default since P1b).
+for (const pet of [false, true]) {
+  const id = `t1-default, the pet ${pet ? "on" : "off"}`;
   test(`${id}: every endless animation is stepped, and no progress fill animates its width`, async ({ page }) => {
+    if (!pet) await petOff(page);
     await fakeTauri(page, { spotify: spotifyState() });
-    await page.addInitScript(
-      ([key, contract, theme, layout]) =>
-        localStorage.setItem(key, JSON.stringify({ theme, variant: { theme, contract, layout, overrides: {}, hidden: [] } })),
-      [APPEARANCE_STORAGE_KEY, CONTRACT_VERSION, id, "card"] as const,
-    );
     await page.goto("/");
-    await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", id);
+    await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
     await expect(page.locator(".mp-root")).toHaveAttribute("data-status", "playing");
+    await expect(page.locator(".mp-companion")).toHaveCount(pet ? 1 : 0);
     await page.waitForTimeout(1000); // entrance animations finish; endless ones keep running
     const endless = await page.evaluate(() =>
       document

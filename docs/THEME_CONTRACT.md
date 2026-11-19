@@ -8,6 +8,10 @@ v6 on 2026-10-17, v7 on 2026-10-18, v8 on 2026-10-29, v9, v10 and v11 on 2026-11
 12, and P1c replaces it with `docs/HOME.md`.
 
 ### Changelog
+- **No bump (2026-11-18, P1b):** removed user themes and their live reload (M3 L2, L3), variants and the customizer
+  they were for (D14), and Reset appearance (PLAN.md D20). Gone from **Root**: `data-hide-<part>`, with **Hidden
+  parts**. Gone from **`theme.json`**: `controls` and `layouts`, and the **User themes** section. Gone: **Variants**.
+  The companion is on by default now (D25). Nothing renamed or added.
 - **No bump (2026-11-18, P1a):** removed the effects layer of v4 and v5 (PLAN.md D21) and themes T2–T5 (D20).
   Gone from **Root**: every `data-fx-*` attribute. Gone from **Parts**: `.mp-shapes`, `.mp-shape`, `.mp-waveform`,
   `.mp-wave-base`, `.mp-wave-fill`, `.mp-fx-filters` (with the artwork filters it carried), `.mp-flow`, `.mp-debris`.
@@ -92,10 +96,10 @@ v6 on 2026-10-17, v7 on 2026-10-18, v8 on 2026-10-29, v9, v10 and v11 on 2026-11
 This file is the source of truth for the class names, data attributes and CSS custom
 properties a Stanza theme may rely on. Most of it is checked by tests, not by hand:
 `e2e/contract.spec.ts` compares the **Root** and **Parts** lists below with the DOM the
-player really renders, and `src/theme/variant.test.ts` checks the hideable-part list against
-`src/theme/structure.css`. Anything below marked *planned* is not enforced yet.
+player really renders, and `src/theme/manifest.test.ts` checks the shipped `theme.json`. Anything below marked
+*planned* is not enforced yet.
 
-See `docs/PLAN.md` §4 for rationale and the theme roster (T1–T5).
+See `docs/PLAN.md` §4 for the theme system's history: it is retired (D20), and T1 is the one theme left.
 
 ---
 
@@ -126,9 +130,6 @@ See `docs/PLAN.md` §4 for rationale and the theme roster (T1–T5).
 - `data-hover` — the pointer is over the player. Keyboard focus does **not** set it, so a theme
   that reveals controls on hover must also reveal them on `:focus-within`.
 
-Customization layers may also add `data-hide-<part>` (see **Hidden parts**). The player itself
-never sets those.
-
 ## App-provided variables (never theme-authored, never editable)
 - `--mp-progress` — 0–1, set inline on `.mp-root` by the player. **Supplied today.**
 - `--mp-art-1`, `--mp-art-2`, `--mp-art-3`, `--mp-art-fg` — colors derived from the artwork
@@ -149,7 +150,7 @@ never sets those.
 `--mp-font-display`, `--mp-font-body`, `--mp-shadow`, `--mp-motion-fast`, `--mp-motion-slow`
 
 A theme declares them on `.mp-root[data-layout="…"][data-theme="…"]` (both attributes — see
-**Root**). Only tokens listed in the theme's `controls` are editable by the customizer.
+**Root**).
 
 ---
 
@@ -193,20 +194,13 @@ placeable with `grid-area`): `.mp-artwork`, `.mp-meta`, `.mp-progress`, `.mp-tim
 
 A theme must look complete in every row, and with every conditional part absent.
 
-### Hidden parts
-`data-hide-<part>` on `.mp-root` hides a part. Hideable: `title`, `artist`, `album`, `progress`,
-`time` (both time parts), `controls`, `volume` (the wrapper), `link-out`. Never hideable:
-`.mp-source-badge` and the artwork. Artwork radius and appearance are never exposed to any
-customization layer. A hidden part stays hidden whatever `display` a theme or snippet gives it (the rule is
-`!important` in the `base` layer, see **Layer order**), so a theme may set `display` on a hideable part freely.
-
 ---
 
-## Companion (v7–v12, opt-in, app-provided)
+## Companion (v7–v12, app-provided)
 A small pixel-art creature (PLAN.md §4b, `docs/COMPANION.md`) that lives on the card's outline: it walks and sits on
 the top edge, climbs the sides and hangs under the bottom. A theme can give it a shelf inside the card (v10). It is **not theme art**:
-the app draws it, a theme only has to leave it room. It is **off until the owner turns it on** (right-click menu), and
-while it is off none of these parts exist.
+the app draws it, a theme only has to leave it room. It is **on unless the owner turns it off** (on by default since P1b, D25; the
+right-click menu or the settings window), and while it is off none of these parts exist.
 
 - **`.mp-companion-layer`** — a child of `.mp-root` after `.mp-window` (so it is not a grid item and
   needs no `grid-area`), `aria-hidden`. A zero-size layer fixed at the window's origin, `pointer-events: none`, above the card
@@ -261,31 +255,25 @@ What a theme can rely on:
   "name": "[NEEDS COPY]",
   "author": "[NEEDS COPY]",
   "version": "1.0.0",
-  "contract": 8,
-  "layout": "strip",
-  "layouts": ["strip"],
-  "window": { "width": 400, "height": 202 },
+  "contract": 12,
+  "layout": "card",
+  "window": { "width": 340, "height": 600 },
   "colorMode": "static",
   "nativeEffect": "none",
-  "controls": {
-    "--mp-bg": { "type": "color" },
-    "--mp-radius-window": { "type": "length", "min": 0, "max": 32 }
-  }
+  "companion": { "shelf": { "side": "left", "beside": ".mp-source-badge" } }
 }
 ```
 | Field | Type | Meaning | Checked |
 |---|---|---|---|
-| `id` | string | Unique id; equals the folder name under `themes/`. Lowercase letters and digits in words joined by single hyphens, at most 40 characters. A user theme can't take a bundled theme's id. Variants bind to it | variant validator (theme match); for user themes, the folder-name match and the id rules: `src-tauri/src/themes.rs` (`cargo test`) and `src/theme/userThemes.ts` |
-| `name`, `author` | string | Display strings. The theme picker (right-click menu) shows `name`, or `[NEEDS COPY]` if it is missing or blank, never the id. First-party names are placeholders tracked in docs/COPY.md "Theme names"; `author` is still `[NEEDS COPY]` and unused | `src/theme/registry.test.ts` (first-party `name` = COPY.md), `src/window/themeMenu.test.ts` |
+| `id` | string | Unique id; equals the folder name under `themes/`. Lowercase letters and digits in words joined by single hyphens, at most 40 characters | `src/theme/registry.test.ts` (its registry key) |
+| `name`, `author` | string | Display strings. Nothing shows `name` since the theme picker went (P1b). First-party names are placeholders tracked in docs/COPY.md "Theme names"; `author` is still `[NEEDS COPY]` and unused | `src/theme/registry.test.ts` (first-party `name` = COPY.md) |
 | `version` | semver string | The theme's own version | *planned* |
-| `contract` | integer | The contract version the theme was written against; must equal this file's version | variant validator |
-| `layout` | `pill \| card \| strip` | The default layout | variant validator |
-| `layouts` | array of layouts, optional | Extra layouts the theme supports; the customizer may switch between `layout` and these | variant validator |
+| `contract` | integer | The contract version the theme was written against; must equal this file's version | `e2e/contract.spec.ts`, `src/theme/manifest.test.ts` |
+| `layout` | `pill \| card \| strip` | The theme's layout | `e2e/contract.spec.ts` (renders it in that layout) |
 | `window` | `{width, height}` px | The native window size for this theme. Must be **at least the largest the player renders in any state**, and not needlessly larger: the largest state should fill it (±1 px) — **except a theme with content that deliberately bleeds past `.mp-window`'s own edges** (`t1-default`'s "Collage" layer), which may declare real reserved margin instead | `e2e/contract.spec.ts` against every fixture (ceiling check always; "fills it" check skipped for named exceptions) |
 | `colorMode` | `static \| artwork` | `artwork` = the theme uses `--mp-art-*` (needs the palette extraction) | *planned* |
 | `nativeEffect` | `none \| mica \| vibrancy` | Optional native backdrop; off by default, Windows 11 only (D11/C9) | *planned* |
-| `companion` | object, optional (v10) | Where the companion may stand inside the card: one key, `shelf: { "side": "left" | "right", "beside": "<part>" }`, a line level with the base of `beside` (one of `.mp-artwork`, `.mp-meta`, `.mp-progress`, `.mp-time-current`, `.mp-time-total`, `.mp-controls`, `.mp-volume-wrap`, `.mp-link-out`, `.mp-source-badge`) from the card's `side` to that part. See **Companion**. Absent: no shelf | `src/theme/variant.test.ts` (every shipped `theme.json`); `e2e/companion-shelf.spec.ts` (room in every fixture) |
-| `controls` | map, optional | `{ "<token>": { "type": "color \| length \| number \| font", "min"?, "max"? } }`. Only these tokens are customizer-editable. App-provided variables are never editable even if listed | variant validator |
+| `companion` | object, optional (v10) | Where the companion may stand inside the card: one key, `shelf: { "side": "left" | "right", "beside": "<part>" }`, a line level with the base of `beside` (one of `.mp-artwork`, `.mp-meta`, `.mp-progress`, `.mp-time-current`, `.mp-time-total`, `.mp-controls`, `.mp-volume-wrap`, `.mp-link-out`, `.mp-source-badge`) from the card's `side` to that part. See **Companion**. Absent: no shelf | `src/theme/manifest.test.ts` (every shipped `theme.json`); `e2e/companion-shelf.spec.ts` (room in every fixture) |
 
 **Where the real window takes clicks (app behaviour, not a new name; no version bump).** In the native
 window only the player's own boxes take clicks: the border boxes of `.mp-root` and `.mp-window` (transforms
@@ -302,46 +290,6 @@ moves. See docs/DECISIONS.md, Slice 6.
 
 Unknown fields are ignored, and so are `author`, `version`, `colorMode` and `nativeEffect` for now: the app doesn't
 read them yet. Copy fields hold `[NEEDS COPY]` rather than invented text.
-
-### User themes (M3 L2, live since L3)
-A theme you write yourself is a folder in the app's data folder, `<app data dir>/themes/<id>/`
-(`%APPDATA%\com.stanza.app\themes\<id>\` on Windows), holding `theme.json` and `theme.css`, plus anything
-`theme.css` points at with a relative `url()` (fonts, images), which resolves inside the folder. A theme that passes
-the checks below appears in the right-click menu after the bundled one, by its `name`, in folder order. There
-is no settings window yet (M3 L4).
-
-- **Live while Stanza runs (M3 L3):** the folder is watched. Within about a second of a save:
-  - the theme on screen reloads: its new `theme.css` loads unapplied and replaces the old one in a single frame,
-    so no frame is unstyled or mixes old and new rules, and a new `theme.json` (`name`, `window`, `layout`, …) takes
-    effect in the same frame (the window grows first if the theme got bigger);
-  - themes added, removed or now failing a check appear in or leave the menu;
-  - **while you edit it,** the theme on screen is the one exception: if a save leaves it failing a check (a
-    half-written `theme.json`) or its CSS can't be read, it stays on screen as it last loaded, still in the menu,
-    until a save that checks out; if its folder is deleted, the default theme takes over (the companion kept).
-  - Every load fetches `theme.css` afresh, so a theme edited while not on screen shows its latest version when
-    picked.
-  - **Not live: images and fonts edited in place.** WebView2 keeps the copy it already has, so an edited `bg.svg`
-    still shows the old picture after the CSS reloads. Save it under a new name and point the CSS at that.
-
-- **Loaded only while it's the active theme,** into the `theme` layer (see **Layer order**), so everything this
-  contract says about themes applies, the guard included. Scope its rules to
-  `.mp-root[data-theme="<id>"]` like the bundled themes, so they can't reach anything else.
-- **Only its own folder:** the app's asset protocol serves nothing outside `<app data dir>/themes/`, and the content
-  security policy loads nothing from anywhere else (no remote `url()` or `@import`).
-- **Checked first** (each failure has a machine code; the settings window will show them with copy, "Theme failed to
-  load" in COPY.md, still `[NEEDS COPY]`):
-  - the folder name is a valid `id` and equals `theme.json`'s `id` (`bad-folder`, `bad-id`, `id-not-folder`); not a
-    bundled theme's id (`id-taken`);
-  - `theme.json` is a regular file under 64 KB, valid JSON, an object (`no-json`, `too-large`, `not-json`,
-    `not-object`); `theme.css` a regular file under 512 KB (`no-css`, `too-large`); neither is a link (`link`);
-  - `name` is 1–80 characters with no control characters (`bad-name`); `contract` equals this file's version
-    (`contract-mismatch`); `layout` and any `layouts` are layouts (`bad-layout`); `window` has a `width` and a
-    `height` from 40 to 1600 (`bad-window`);
-  - `companion` and `controls`, when present, follow the rules in the table above (`bad-companion`,
-    `bad-controls`). Strict on purpose: a wrong optional field refuses the theme, so its author
-    finds out, rather than running it without.
-- **If its CSS can't be loaded** when picked, nothing changes; if it was the saved theme, the default theme opens
-  instead and is saved.
 
 ---
 
@@ -506,56 +454,22 @@ puts its whole `theme.css` in the layer. The `guard` layer holds
 `!important` rules that keep `.mp-source-badge` displayed, visible and opaque, and keep
 artwork's `opacity`, `transform`, `mask` and `mix-blend-mode` locked. `border-radius`,
 `clip-path`, `filter` and `animation` are theme/user-authorable (D10 relaxed 2026-09-22 —
-DECISIONS.md). This is a guard/Rules-layer change only: it does not add an artwork-shape or
-filter token to any theme's customizer `controls` map — the end-user customizer is unaffected
-unless a theme later chooses to expose one.
+DECISIONS.md).
 
 What that means for a theme author:
 - **Layers decide before specificity.** Any theme rule beats the app's own CSS (`base`: page defaults,
   `structure.css`'s grid placement, the companion's sprite colours) however specific the
   app's rule is, and any user snippet rule beats any theme rule.
 - **`!important` runs the other way:** an important declaration in an earlier layer wins. So nothing, `!important`
-  or not, undoes the guard. `base` has two important rules of its own, which a theme can't undo either:
-  `data-hide-<part>` (see **Hidden parts**) and, under reduced motion, the clamp on every part's
-  `animation-duration`, `animation-iteration-count` and `transition-duration`.
+  or not, undoes the guard. `base` has one important rule of its own, which a theme can't undo either: under
+  reduced motion, the clamp on every part's `animation-duration`, `animation-iteration-count` and
+  `transition-duration`.
 
 **Status (2026-11-08, M3 L1):** live. `src/theme/shell.css` is the one stylesheet the app imports, and it imports every
 other one into its layer (S4: the order is declared once, up front, in one shell). `e2e/contract.spec.ts` attacks the
 guard with `!important` from a theme, a user snippet, unlayered CSS and an unknown layer, each added after the page has
-loaded. The runtime theme loader and user snippets (M3) arrive later and add to the `theme` and `user` layers.
-
-## Variants (customizer, D14)
-A variant is one JSON file per saved look, in `<app data dir>/variants/`, tied to one theme:
-```json
-{ "theme": "<theme id>", "contract": 8, "layout": "strip",
-  "overrides": { "--mp-bg": "#101010", "--mp-radius-window": "12px" },
-  "hidden": ["album", "volume"] }
-```
-Implemented and unit-tested in `src/theme/variant.ts`. Variant files are untrusted input.
-
-**Rejects the whole file** (nothing applied): not an object; `theme` is not the active
-theme's id (switching theme starts from an empty variant, never carries overrides over);
-`contract` differs from the contract version; `layout` is not the theme's `layout` or
-one of its `layouts`.
-
-**Drops and reports individual entries** (the rest still applies):
-- an `overrides` key not listed in the theme's `controls`. App-provided variables
-  (`--mp-progress`, `--mp-art-1..3`, `--mp-art-fg`) are never editable even if a
-  `theme.json` lists them.
-- a value that fails its control type: `color` = `#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa`
-  or `rgb()`/`rgba()`; `length` = number + `px|em|rem|%`; `number`; `font` = a
-  font-family list. `min`/`max` bound the numeric part (inclusive), whatever the unit.
-- any value containing `url(`, `image-set`, `expression(`, `;`, `{`, `}`, a backslash,
-  `@`, `/*`, `<`, `>` or a control character (checked before trimming).
-- a `hidden` entry that is not one of `title, artist, album, progress, time, controls,
-  volume, link-out`. The source badge and artwork can never be hidden.
-- unknown top-level keys.
-
-Failures are returned as machine codes plus a path, never as text: user-facing wording
-comes from `docs/COPY.md` (currently `[NEEDS COPY]`).
-
-**Contrast warning:** the customizer warns when the effective `--mp-fg` on `--mp-bg`
-is below WCAG AA 4.5:1 (`checkVariantContrast`). It warns; it does not block saving.
+loaded. The runtime theme loader added user themes to the `theme` layer from M3 L2 until P1b removed it; user snippets
+were never built (D20). P1c shrinks the layers to what's left.
 
 ## Rules
 - CSS only, no JS.

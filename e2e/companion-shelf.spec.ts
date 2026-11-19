@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { fixtures } from "../dev/fixtures/nowPlaying";
 import { measureShelf, shelfLine, type Box } from "../src/companion/measure";
 import type { Skin } from "../src/companion/skin";
-import type { ThemeManifest } from "../src/theme/variant";
+import type { ThemeManifest } from "../src/theme/manifest";
 
 // Contract v10 (M2 C5b): a theme's declared shelf has room for every species in every fixture state. The dev harness
 // renders each card theme (T1 only since P1a) × fixture; the boxes it lays out go through the same pure functions the companion's layer

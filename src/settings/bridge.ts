@@ -1,12 +1,14 @@
-// The settings window and the player talk through Tauri events (M3 L4). The player window owns the appearance: it
-// alone saves it, sizes its window and loads theme CSS. The settings window only asks (`settings:*`) and shows what the
-// player reports back (`appearance:changed`), so the two can never disagree for long or both write at once.
+// The settings window and the player talk through Tauri events (M3 L4). The player window owns the pet's setting: it
+// alone saves it and sizes its window. The settings window only asks (`settings:*`) and shows what the player reports
+// back (`companion:changed`), so the two can never disagree for long or both write at once. Until P1b the player
+// reported the whole appearance (theme and companion) and the settings window could ask for Reset appearance; both
+// went with the theme system (PLAN.md D20).
 //
 // Payloads are untrusted on both ends (another window, or anything that can emit): each side checks what it gets.
 import { isTauri } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { parseCompanion, type Appearance, type CompanionSetting } from "../theme/appearance";
+import { parseCompanion, type CompanionSetting } from "../companion/setting";
 
 /** The settings window's label (`LABEL` in src-tauri/src/settings_window.rs). */
 export const SETTINGS_LABEL = "settings";
@@ -15,27 +17,11 @@ export const PLAYER_LABEL = "main";
 export const EVENTS = {
   /** settings → player: use this companion setting. */
   companion: "settings:companion",
-  /** settings → player: Reset appearance (default theme, nothing customised; the companion kept). */
-  reset: "settings:reset",
-  /** settings → player: just opened; send me the appearance. */
+  /** settings → player: just opened; send me the setting. */
   hello: "settings:hello",
-  /** player → settings: the appearance now (sent on every change, and in answer to hello). */
-  appearance: "appearance:changed",
+  /** player → settings: the setting now (sent on every change, and in answer to hello). */
+  changed: "companion:changed",
 } as const;
-
-/** What the settings window shows of the appearance. */
-export interface SettingsView {
-  theme: string;
-  companion: CompanionSetting;
-}
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
-/** An `appearance:changed` payload, untrusted: a theme id (checked against the themes where it's used) and a companion. */
-export function parseView(raw: unknown): SettingsView {
-  const theme = isRecord(raw) && typeof raw.theme === "string" ? raw.theme : "";
-  return { theme, companion: parseCompanion(isRecord(raw) ? raw.companion : undefined) };
-}
 
 /** This window's label, or null outside Tauri. */
 export function currentWindowLabel(): string | null {
@@ -67,9 +53,8 @@ const send = (target: string, event: string, payload?: unknown) =>
 // --- The player's side ---
 
 export interface PlayerSide {
-  appearance: () => Appearance;
+  companion: () => CompanionSetting;
   setCompanion: (next: CompanionSetting) => void;
-  reset: () => void;
 }
 
 /** Answers the settings window. Outside Tauri, nothing. */
@@ -77,36 +62,33 @@ export function installPlayerBridge(player: PlayerSide): () => void {
   if (!isTauri()) return () => {};
   const offs = [
     on(EVENTS.companion, (payload) => player.setCompanion(parseCompanion(payload))),
-    on(EVENTS.reset, () => player.reset()),
-    on(EVENTS.hello, () => void publishAppearance(player.appearance())),
+    on(EVENTS.hello, () => void publishCompanion(player.companion())),
   ];
   return () => offs.forEach((off) => off());
 }
 
-/** Tells the settings window (if it's open) what the appearance is now. */
-export function publishAppearance(appearance: Appearance): Promise<void> {
+/** Tells the settings window (if it's open) what the setting is now. */
+export function publishCompanion(companion: CompanionSetting): Promise<void> {
   if (!isTauri()) return Promise.resolve();
-  const view: SettingsView = { theme: appearance.theme, companion: appearance.companion };
-  return send(SETTINGS_LABEL, EVENTS.appearance, view);
+  return send(SETTINGS_LABEL, EVENTS.changed, companion);
 }
 
 // --- The settings window's side ---
 
 export const askCompanion = (next: CompanionSetting) => send(PLAYER_LABEL, EVENTS.companion, next);
-export const askReset = () => send(PLAYER_LABEL, EVENTS.reset);
 
-/** Follows the player's appearance: says hello once listening, then calls `onView` with each report. */
-export function followPlayer(onView: (view: SettingsView) => void): () => void {
+/** Follows the player's setting: says hello once listening, then calls `onCompanion` with each report, checked. */
+export function followPlayer(onCompanion: (companion: CompanionSetting) => void): () => void {
   if (!isTauri()) return () => {};
   let off: (() => void) | null = null;
   let stopped = false;
-  listen<unknown>(EVENTS.appearance, (e) => onView(parseView(e.payload))).then(
+  listen<unknown>(EVENTS.changed, (e) => onCompanion(parseCompanion(e.payload))).then(
     (unlisten) => {
       if (stopped) return unlisten();
       off = unlisten;
       void send(PLAYER_LABEL, EVENTS.hello);
     },
-    (err) => console.error("settings bridge: not listening", EVENTS.appearance, err),
+    (err) => console.error("settings bridge: not listening", EVENTS.changed, err),
   );
   return () => {
     stopped = true;
