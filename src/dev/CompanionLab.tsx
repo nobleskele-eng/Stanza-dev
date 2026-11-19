@@ -13,7 +13,7 @@ import { Companion } from "../companion/Companion";
 import { measureShelf, type Box } from "../companion/measure";
 import { placeAround, type EdgeBox, type Surface } from "../companion/place";
 import { SKINS } from "../companion/registry";
-import { hashString } from "../fx/beat";
+import { hashString } from "../companion/hash";
 import { LAYOUT_GRID, artPixelPx } from "../companion/pixel";
 import { OPTIONAL_ANIMATIONS, REQUIRED_ANIMATIONS, animationOf, type AnimationName, type Skin } from "../companion/skin";
 

@@ -35,9 +35,9 @@ Status (M2 D2c): the renderer, the validator, the registry, the brain (`src/comp
 - The production player shows the companion when it's turned on (C2b), travelling the card's whole outline (C3b).
   It can be clicked, picked up and dropped there too (C4b, contract v9): it avoids `.mp-artwork`, and its box is part
   of the window's hit region.
-- It has a shelf inside the card in the four card themes (C5b, contract v10): `theme.json` `companion.shelf`
-  declares one level with the source badge's base, from the card's left side to the badge, not drawn. The Micro Pill
-  has none.
+- It has a shelf inside the card in T1 (C5b, contract v10): `theme.json` `companion.shelf` declares one level with
+  the source badge's base, from the card's left side to the badge, not drawn. (Until P1a, T2, T4 and T5 had the same
+  shelf and the Micro Pill had none.)
 
 ## Where skins live
 
@@ -379,12 +379,12 @@ changes:
 - Dropped above a shelf card's shelf (C5a), it falls onto it. For 20 s after, while it's on the shelf, its anchor
   rests on the shelf's line and no pixel covers a part.
 
-In the production player (C5b): `e2e/companion-player.spec.ts` drops the pet above each theme's bottom-left corner.
-In a card theme it lands on the shelf, its anchor level with the badge's base, then lives there for 10 minutes
-(Chromium) with every step checked: inside the window and over no part, on and off only by the left side. In the
-Micro Pill it never lands on a shelf. `e2e/companion-shelf.spec.ts` lays out every card theme × every fixture in both
+In the production player (C5b): `e2e/companion-player.spec.ts` drops each species above T1's bottom-left corner.
+It lands on the shelf, its anchor level with the badge's base, then lives there for 10 minutes
+(Chromium) with every step checked: inside the window and over no part, on and off only by the left side.
+`e2e/companion-shelf.spec.ts` lays out T1 × every fixture in both
 engines and runs the layer's own `shelfLine` and `measureShelf` on the real boxes, for every species at 100% and
-125%: a shelf with its door is left every time, at least 16 art px long (the shortest is 36).
+125%: a shelf with its door is left every time, at least 16 art px long (the shortest is 37, the pilcrow at 125%).
 
 `src/companion/brain.test.ts` simulates whole hours per skin with a seeded generator. With the lab's shelf, three seeds
 per skin cover every surface; every move on or off the shelf is at its door, at the exact positions.

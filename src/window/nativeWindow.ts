@@ -87,7 +87,8 @@ export function installHitRegion(doc: Document = document): () => void {
   };
 
   const resize = new ResizeObserver(schedule);
-  // Own attributes only: the subtree includes per-frame effect writes (--mp-beat) that never move the boxes.
+  // Own attributes only: what changes deeper in (the progress, the time) never moves these boxes, and a change of
+  // size is the ResizeObserver's.
   const attrs = new MutationObserver(schedule);
   // The parts are normally mounted once, but re-find them if React ever replaces them.
   const findParts = () => {

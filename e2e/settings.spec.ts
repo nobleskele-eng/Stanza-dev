@@ -81,14 +81,14 @@ async function fakeTauri(page: Page, label: "main" | "settings") {
   };
 }
 
-const save = (page: Page, theme: string, companion: Companion) =>
+const save = (page: Page, theme: string, companion: Companion, customised: Record<string, unknown> = {}) =>
   page.addInitScript(
-    ([key, theme, contract, companion]) =>
+    ([key, theme, contract, companion, customised]) =>
       localStorage.setItem(
         key as string,
-        JSON.stringify({ theme, variant: { theme, contract, layout: theme === "t3-pill" ? "pill" : "card", overrides: {}, hidden: [] }, companion }),
+        JSON.stringify({ theme, variant: { theme, contract, layout: "card", overrides: {}, hidden: [], ...customised }, companion }),
       ),
-    [KEY, theme, CONTRACT_VERSION, companion] as const,
+    [KEY, theme, CONTRACT_VERSION, companion, customised] as const,
   );
 const stored = (page: Page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "null"), KEY);
 const ipc = (page: Page, cmd: string) =>
@@ -149,7 +149,7 @@ test.describe("the settings window", () => {
     await expect(rows.nth(1).locator(".st-pic").first()).toHaveAccessibleName(NEEDS_COPY);
 
     // The player reports a change (made from its own menu, say).
-    await emit(page, "appearance:changed", { theme: "t2-artwork", companion: { on: false, skin: "pilcrow", palette: "ink", accessory: null } });
+    await emit(page, "appearance:changed", { theme: "t1-default", companion: { on: false, skin: "pilcrow", palette: "ink", accessory: null } });
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     await expect.poll(() => pressed(0)).toEqual(["true", "false", "false"]);
     expect(await pressed(1)).toEqual(Object.keys(skinJson("pilcrow").palettes).map((p) => String(p === "ink")));
@@ -300,13 +300,18 @@ test.describe("the player and the settings window", () => {
     expect(await fake.problems()).toEqual([]);
   });
 
+  // Since P1a T1 is the one bundled theme, so this resets a customised T1. Reset from a user theme goes through the
+  // theme picker's own path (App.tsx), which e2e/user-themes.spec.ts covers; Reset itself goes in P1b.
   test("Reset appearance: back to the default theme with nothing customised, the companion kept, saved and sized", async ({ page }) => {
-    await save(page, "t2-artwork", DRESSED);
+    await save(page, "t1-default", DRESSED, { overrides: { "--mp-accent": "#123456" }, hidden: ["album"] });
     const fake = await fakeTauri(page, "main");
     await page.goto("/");
-    await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t2-artwork");
+    const root = page.locator(".mp-root");
+    await expect(root).toHaveAttribute("data-hide-album");
     await emit(page, "settings:reset");
-    await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
+    await expect(root).not.toHaveAttribute("data-hide-album");
+    await expect(root).toHaveAttribute("data-theme", "t1-default");
+    expect(await root.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--mp-accent"))).toBe("");
     expect(await stored(page)).toEqual({
       theme: "t1-default",
       variant: { theme: "t1-default", contract: CONTRACT_VERSION, layout: "card", overrides: {}, hidden: [] },

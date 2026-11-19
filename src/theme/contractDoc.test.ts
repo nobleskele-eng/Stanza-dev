@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import doc from "../../docs/THEME_CONTRACT.md?raw";
-import { ART_FILTER_IDS } from "../fx/artFilter";
-import { CONTRACT_VERSION, EFFECT_KEYS, TEXT_FX } from "./variant";
+import { CONTRACT_VERSION } from "./variant";
 
-// Keeps docs/THEME_CONTRACT.md honest about the effect layer (design round 2, step 7). The heavy
-// doc-vs-DOM comparisons (Parts / Root) live in e2e/contract.spec.ts; these are the ones that need no browser.
+// Keeps docs/THEME_CONTRACT.md honest without a browser. The heavy doc-vs-DOM comparisons (Parts / Root) live in
+// e2e/contract.spec.ts. Since P0 (PLAN.md D20) the doc only shrinks: a slice that removes something removes it here
+// too, and the version stays 12 until P1c replaces the doc with docs/HOME.md.
 
 /** The text of one `## ` section (or `### `), up to the next heading of the same or higher level. */
 function section(title: string): string {
@@ -14,47 +14,18 @@ function section(title: string): string {
   const end = rest.indexOf("\n## ", 3);
   return end === -1 ? rest : rest.slice(0, end);
 }
-const bullet = (sec: string, startsWith: string): string => {
-  const lines = sec.split("\n");
-  const i = lines.findIndex((l) => l.startsWith(startsWith));
-  expect(i, `bullet starting ${startsWith}`).toBeGreaterThan(-1);
-  const out = [lines[i]];
-  for (let j = i + 1; j < lines.length && (lines[j].startsWith("  ") || lines[j] === ""); j++) out.push(lines[j]);
-  return out.join("\n");
-};
 
-describe("THEME_CONTRACT.md tracks the effect layer", () => {
+describe("THEME_CONTRACT.md stays true to the code", () => {
   it("states the current contract version and has a changelog entry for it", () => {
     expect(doc).toContain(`**Contract version: ${CONTRACT_VERSION}**`);
     expect(doc).toMatch(new RegExp(`- \\*\\*v${CONTRACT_VERSION} \\(\\d{4}-\\d{2}-\\d{2}\\):`));
   });
 
-  it("documents a data-fx-<key> Root attribute for every effect key the variant model knows", () => {
-    const root = section("Root");
-    for (const key of EFFECT_KEYS) expect(root, `data-fx-${key}`).toContain(`- \`data-fx-${key}\``);
-  });
-
-  it("lists every text-effect value on the data-fx-title bullet", () => {
-    const b = bullet(section("Root"), "- `data-fx-title`");
-    for (const v of TEXT_FX) expect(b, v).toContain(v);
-  });
-
-  it("documents every app-defined artwork filter id on the .mp-fx-filters part", () => {
-    const b = bullet(section("Parts"), "- `.mp-fx-filters`");
-    for (const id of Object.values(ART_FILTER_IDS)) expect(b, id).toContain(`#${id}`);
-  });
-
-  it("documents the split-flap tile tokens and the simulated beat variable", () => {
-    expect(section("Theme tokens (theme-authored)")).toEqual(expect.stringContaining("--mp-flap-bg"));
-    for (const t of ["--mp-flap-bg", "--mp-flap-fg", "--mp-flap-edge"]) expect(doc).toContain(t);
-    expect(section("App-provided variables (never theme-authored, never editable)")).toContain("--mp-beat");
-  });
-
-  it("documents the variant effects keys and values, and the theme.json `fx` field", () => {
-    const variants = section("Variants (customizer, D14)");
-    for (const key of EFFECT_KEYS) expect(variants, key).toContain(key);
-    for (const v of TEXT_FX) expect(variants, v).toContain(v);
-    expect(section("`theme.json`")).toContain("| `fx` |");
+  it("names nothing P1a removed outside its changelog: no effect attributes, parts, variables, tokens or `fx` field", () => {
+    const body = doc.slice(doc.indexOf("\n## Root"));
+    expect(body.length).toBeGreaterThan(1000); // the slice itself works
+    const gone = ["data-fx-", ".mp-shape", ".mp-waveform", ".mp-wave-", ".mp-fx-filters", ".mp-flow", ".mp-debris", "--mp-beat", "--mp-flap-", "| `fx` |", "src/fx", "mp-art-duotone", "t2-artwork", "t3-pill", "t4-extreme", "t5-kinetic"];
+    expect(gone.filter((name) => body.includes(name))).toEqual([]);
   });
 
   it("every top-level theme.json field of every shipped theme has a row in the field table", () => {
@@ -66,25 +37,24 @@ describe("THEME_CONTRACT.md tracks the effect layer", () => {
         .filter((l) => l.startsWith("| `"))
         .flatMap((l) => [...l.split("|")[1].matchAll(/`([a-zA-Z]+)`/g)].map((m) => m[1])),
     );
+    expect(Object.keys(themes).length).toBeGreaterThan(0);
     for (const [file, json] of Object.entries(themes)) {
       for (const key of Object.keys(json)) expect(documented.has(key), `${file}: field \`${key}\` is undocumented`).toBe(true);
     }
   });
 
-  it("every --mp-* custom property the effect and structure code reads or writes appears in the doc", () => {
-    const sources = import.meta.glob(["../fx/*.tsx", "../fx/*.ts", "../fx/*.css", "./structure.css", "./guard.css"], {
+  it("every --mp-* custom property the structure, guard, companion and theme CSS reads or writes appears in the doc", () => {
+    const sources = import.meta.glob(["./structure.css", "./guard.css", "../companion/companion.css", "../../themes/*/theme.css"], {
       eager: true,
       query: "?raw",
       import: "default",
     }) as Record<string, string>;
     const used = new Set<string>();
-    for (const [file, text] of Object.entries(sources)) {
-      if (/\.test\.ts$/.test(file)) continue;
-      for (const m of text.matchAll(/--mp-[a-z0-9-]+/g)) used.add(m[0]);
-    }
+    for (const text of Object.values(sources)) for (const m of text.matchAll(/--mp-[a-z0-9-]+/g)) used.add(m[0]);
     expect(used.size).toBeGreaterThan(8); // the scan itself works
-    // `--mp-art-N` is documented as a family; per-instance names are covered by the `--mp-art-1` mention.
-    const missing = [...used].filter((v) => !doc.includes(v));
+    // Numbered families (`--mp-art-N`, `--mp-pet-N`, `--mp-acc-N`) are documented as ranges: the first member covers them.
+    const family = (v: string) => v.replace(/^(--mp-[a-z]+-)\d+$/, "$11");
+    const missing = [...used].filter((v) => !doc.includes(family(v)));
     expect(missing, `undocumented custom properties: ${missing.join(", ")}`).toEqual([]);
   });
 });

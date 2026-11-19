@@ -21,7 +21,6 @@ import {
   CONTRACT_VERSION,
   isAppProvided,
   validateCompanion,
-  validateEffects,
   type ControlSpec,
   type ControlType,
   type ThemeManifest,
@@ -77,12 +76,13 @@ function parseControls(raw: unknown): Record<string, ControlSpec> | null {
 
 /**
  * One theme.json, untrusted: the fields the app uses, checked, or a code. Strict: an optional field that's there but
- * wrong (`fx`, `companion`, `controls`) refuses the theme rather than quietly running it without, so its author finds
- * out. Fields the app doesn't read yet (`author`, `version`, `colorMode`, `nativeEffect`) are ignored.
+ * wrong (`companion`, `controls`) refuses the theme rather than quietly running it without, so its author finds
+ * out. Fields the app doesn't read yet (`author`, `version`, `colorMode`, `nativeEffect`) are ignored, and so is `fx`,
+ * since the effects it switched on are gone (PLAN.md P1a).
  */
 export function parseUserManifest(raw: unknown, folder: string): { manifest: ThemeManifest } | { code: string } {
   if (!isRecord(raw)) return { code: "not-object" };
-  const { id, name, contract, layout, layouts, window: win, fx, companion, controls } = raw;
+  const { id, name, contract, layout, layouts, window: win, companion, controls } = raw;
   if (typeof id !== "string" || !ID.test(id) || id.length > 40) return { code: "bad-id" };
   if (id !== folder) return { code: "id-not-folder" };
   // Characters below U+0020 and DEL..U+009F: no control characters in a menu label.
@@ -99,11 +99,6 @@ export function parseUserManifest(raw: unknown, folder: string): { manifest: The
     ...(layouts !== undefined && { layouts: layouts as Layout[] }),
     window: { width: win.width as number, height: win.height as number },
   };
-  if (fx !== undefined) {
-    const r = validateEffects(fx, "fx");
-    if (r.issues.length) return { code: "bad-fx" };
-    manifest.fx = r.effects;
-  }
   if (companion !== undefined) {
     const r = validateCompanion(companion);
     if (r.issues.length) return { code: "bad-companion" };

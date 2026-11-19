@@ -37,15 +37,15 @@ test("nothing is painted behind the rounded player: corner pixel has no painted 
   expect(alpha, "alpha of pixel (0,0) at the window's rounded corner").toBeLessThanOrEqual(24);
 });
 
-test("the saved appearance is applied on launch: theme, layout, overrides, hidden parts, theme effects", async ({ page }) => {
+test("the saved appearance is applied on launch: theme, layout, overrides, hidden parts", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(
     ([key, contract]) =>
       localStorage.setItem(
         key as string,
         JSON.stringify({
-          theme: "t5-kinetic",
-          variant: { theme: "t5-kinetic", contract, layout: "card", overrides: { "--mp-accent": "#123456" }, hidden: ["album"] },
+          theme: "t1-default",
+          variant: { theme: "t1-default", contract, layout: "card", overrides: { "--mp-accent": "#123456" }, hidden: ["album"] },
         }),
       ),
     [APPEARANCE_STORAGE_KEY, CONTRACT_VERSION] as const,
@@ -53,10 +53,9 @@ test("the saved appearance is applied on launch: theme, layout, overrides, hidde
   await page.reload();
 
   const root = page.locator(".mp-root");
-  await expect(root).toHaveAttribute("data-theme", "t5-kinetic");
+  await expect(root).toHaveAttribute("data-theme", "t1-default");
   await expect(root).toHaveAttribute("data-layout", "card");
   await expect(root).toHaveAttribute("data-hide-album");
-  await expect(root).toHaveAttribute("data-fx-title", "splitflap"); // T5's theme.json `fx`, not the variant's
   expect(await root.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--mp-accent"))).toBe("#123456");
 });
 
@@ -142,22 +141,29 @@ test("in Tauri, launch sizes the window to the default theme's declared window (
   ]);
 });
 
-test("in Tauri, a saved theme sizes the window to that theme's declared window", async ({ page }) => {
+test("in Tauri, a theme saved before P1a retired it opens T1 at T1's window, the companion kept, and is rewritten", async ({ page }) => {
   await fakeTauri(page);
   await page.goto("/");
+  const companion = { on: false, skin: "bookworm", palette: "default", accessory: null };
   await page.evaluate(
-    ([key, contract]) =>
+    ([key, contract, companion]) =>
       localStorage.setItem(
         key as string,
-        JSON.stringify({ theme: "t5-kinetic", variant: { theme: "t5-kinetic", contract, layout: "card", overrides: {}, hidden: [] } }),
+        JSON.stringify({ theme: "t5-kinetic", variant: { theme: "t5-kinetic", contract, layout: "card", overrides: {}, hidden: [] }, companion }),
       ),
-    [APPEARANCE_STORAGE_KEY, CONTRACT_VERSION] as const,
+    [APPEARANCE_STORAGE_KEY, CONTRACT_VERSION, companion] as const,
   );
   await page.reload();
-  await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t5-kinetic");
+  await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
   await expect
     .poll(async () => (await ipcCalls(page, "plugin:window|set_size")).map((c) => c.args.value))
-    .toEqual([{ Logical: { width: 320, height: 490 } }]);
+    .toEqual([{ Logical: { width: 340, height: 600 } }]);
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), APPEARANCE_STORAGE_KEY);
+  expect(stored).toEqual({
+    theme: "t1-default",
+    variant: { theme: "t1-default", contract: CONTRACT_VERSION, layout: "card", overrides: {}, hidden: [] },
+    companion,
+  });
 });
 
 test("in Tauri, pressing the player drags the window; controls, right-clicks and outside the player don't", async ({ page }) => {
@@ -214,7 +220,7 @@ test("in Tauri, the player's own boxes become the window's hit area, leaving the
   expect((await ipcCalls(page, "set_hit_region")).length, "an unchanged player is not re-reported").toBe(calls);
 });
 
-// Production is idle-only until an adapter lands, and idle themes don't grow on hover (T3 reveals controls only
+// Production is idle-only until an adapter lands, and idle themes don't grow on hover (T3 revealed controls only
 // with a track), so this grows .mp-window directly: the same resize a hover-reveal or theme switch causes.
 test("in Tauri, the hit area follows the player when it grows and shrinks back", async ({ page }) => {
   await fakeTauri(page);
@@ -241,7 +247,7 @@ test("in Tauri, the hit area follows the player when it grows and shrinks back",
 
 // --- Theme picker (Slice 4): right-click opens a native menu, created and shown over IPC. Picking an item is
 // simulated by firing its action channel, as Rust does when the user clicks it.
-const THEME_IDS = ["t1-default", "t2-artwork", "t3-pill", "t4-extreme", "t5-kinetic"]; // registry order
+const THEME_IDS = ["t1-default"]; // registry order: T1 is the one bundled theme since P1a
 const themeJson = (id: string) =>
   JSON.parse(readFileSync(new URL(`../themes/${id}/theme.json`, import.meta.url), "utf8")) as {
     name: string;
@@ -259,13 +265,7 @@ async function openThemeMenu(page: import("@playwright/test").Page) {
 }
 const closeMenu = (page: import("@playwright/test").Page) =>
   page.evaluate(() => (window as unknown as { __closeMenu: () => void }).__closeMenu());
-async function pickTheme(page: import("@playwright/test").Page, id: string) {
-  const items = (await openThemeMenu(page))!;
-  const item = items.find((i) => i.text === themeJson(id).name)!;
-  await page.evaluate(([h]) => (window as unknown as { __fireChannel: (c: string, m: unknown) => void }).__fireChannel(h, "item"), [item.handler]);
-  await closeMenu(page); // clicking an item closes the native menu
-  await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", id);
-}
+
 
 // Regression (found in the real exe): Tauri's `popup` holds the webview's resource table until the menu closes, and
 // `new`/`close` need it on the main thread, so sending either while a menu is open deadlocks the app.
@@ -305,7 +305,7 @@ test("in Tauri, right-click opens a native menu of every theme by name, the acti
   const all = (await openThemeMenu(page))!;
   const items = all.slice(0, THEME_IDS.length);
   expect(items.map((i) => i.text)).toEqual(THEME_IDS.map((id) => themeJson(id).name));
-  expect(items.map((i) => i.checked)).toEqual([true, false, false, false, false]);
+  expect(items.map((i) => i.checked)).toEqual([true]);
   expect(items.map((i) => i.text)).not.toContain("[NEEDS COPY]");
   // Then the companion's on/off item (M2 C2b): the cassette asleep (it's off), an icon with no text and no check mark;
   // then its picker (C6a), a submenu made as its own resource (companion-player.spec.ts checks it); last, the settings
@@ -328,10 +328,12 @@ test("in Tauri, right-click opens a native menu of every theme by name, the acti
   expect(await page.evaluate(() => (window as unknown as { __prevented: boolean }).__prevented), "the webview's own menu is suppressed").toBe(true);
 });
 
-test("in Tauri, picking a theme switches it, clears the old overrides, saves it and resizes the window (growing first)", async ({ page }) => {
+// Picking a theme from the menu (switching, clearing the old overrides, saving, the window growing first) needs a
+// second theme: since P1a that's a user theme, so those tests live in e2e/user-themes.spec.ts.
+
+test("in Tauri, picking the theme already on screen changes nothing: nothing saved, no resize, overrides kept", async ({ page }) => {
   await fakeTauri(page);
-  await page.goto("/");
-  await page.evaluate(
+  await page.addInitScript(
     ([key, contract]) =>
       localStorage.setItem(
         key as string,
@@ -339,53 +341,20 @@ test("in Tauri, picking a theme switches it, clears the old overrides, saves it 
       ),
     [APPEARANCE_STORAGE_KEY, CONTRACT_VERSION] as const,
   );
-  await page.reload();
+  await page.goto("/");
   const root = page.locator(".mp-root");
   await expect(root).toHaveAttribute("data-hide-album");
-  const sizesFrom = async (n: number) =>
-    (await ipcCalls(page, "plugin:window|set_size")).slice(n).map((c) => ({ size: c.args.value, during: c.theme }));
   await expect.poll(async () => (await ipcCalls(page, "plugin:window|set_size")).length).toBe(1);
-
-  // Smaller theme: no pre-grow, one exact resize once the new theme is on screen.
-  let n = (await ipcCalls(page, "plugin:window|set_size")).length;
-  await pickTheme(page, "t3-pill");
-  await expect(root).toHaveAttribute("data-layout", "pill");
-  await expect(root).not.toHaveAttribute("data-hide-album");
-  expect(await root.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--mp-accent"))).toBe("");
-  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), APPEARANCE_STORAGE_KEY);
-  expect(stored).toMatchObject({ theme: "t3-pill", variant: { theme: "t3-pill", layout: "pill", overrides: {}, hidden: [] } });
-  await expect.poll(() => sizesFrom(n)).toEqual([{ size: { Logical: { width: 248, height: 86 } }, during: "t3-pill" }]);
-
-  // The menu now checks the new theme, and the previous menu resource was released.
-  const items = (await openThemeMenu(page))!;
-  expect(items.filter((i) => i.checked).map((i) => i.text)).toEqual([themeJson("t3-pill").name]);
-  expect((await ipcCalls(page, "plugin:resources|close")).map((c) => c.args.rid)).toEqual([101, 100]); // the first menu and its picker submenu (C6a), made first
-  await closeMenu(page); // dismissed without a pick
-
-  // T5 (320x490) -> T4 (282x529): neither contains the other, so the window first grows to 320x529 while T5 is
-  // still showing, then takes T4's exact size after T4 renders. Neither theme is ever clipped.
-  await pickTheme(page, "t5-kinetic");
-  n = (await ipcCalls(page, "plugin:window|set_size")).length;
-  await pickTheme(page, "t4-extreme");
-  await expect.poll(() => sizesFrom(n)).toEqual([
-    { size: { Logical: { width: 320, height: 529 } }, during: "t5-kinetic" },
-    { size: { Logical: { width: 282, height: 529 } }, during: "t4-extreme" },
-  ]);
-});
-
-test("in Tauri, 20 theme swaps through the menu: every swap lands, no errors, at most one live menu", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  await fakeTauri(page);
-  await page.goto("/");
-  await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
-  for (let i = 1; i <= 20; i++) await pickTheme(page, THEME_IDS[i % THEME_IDS.length]);
-  // The last menu and its picker submenu (C6a), nothing older.
-  const live = (await ipcCalls(page, "plugin:menu|new")).length - (await ipcCalls(page, "plugin:resources|close")).length;
-  expect(live).toBe(2);
-  await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", THEME_IDS[20 % THEME_IDS.length]);
-  expect(errors).toEqual([]);
+  const before = await page.evaluate((key) => localStorage.getItem(key), APPEARANCE_STORAGE_KEY);
+  const [t1] = (await openThemeMenu(page))!;
+  expect(t1).toMatchObject({ text: themeJson("t1-default").name, checked: true });
+  await page.evaluate(([h]) => (window as unknown as { __fireChannel: (c: string, m: unknown) => void }).__fireChannel(h, "item"), [t1.handler]);
+  await closeMenu(page);
+  await page.waitForTimeout(300);
+  await expect(root).toHaveAttribute("data-hide-album");
+  expect(await root.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--mp-accent"))).toBe("#123456");
+  expect(await page.evaluate((key) => localStorage.getItem(key), APPEARANCE_STORAGE_KEY)).toBe(before);
+  expect((await ipcCalls(page, "plugin:window|set_size")).length).toBe(1);
 });
 
 // --- Placement (Slice 6): in its declared window the player is centred side to side and pinned to the top. Widths
@@ -538,14 +507,14 @@ test("paused, the play icon pulses 3 times and then nothing animates; every new 
 });
 
 // --- CPU pass (2026-10-17): in the real transparent window a smooth endless animation costs ~10–20% of a core and
-// a low-rate stepped one about nothing. Every theme, with its own default effects and a playing track.
+// a low-rate stepped one about nothing. Every theme, with a playing track.
 for (const id of THEME_IDS) {
   test(`${id}: every endless animation is stepped, and no progress fill animates its width`, async ({ page }) => {
     await fakeTauri(page, { spotify: spotifyState() });
     await page.addInitScript(
       ([key, contract, theme, layout]) =>
         localStorage.setItem(key, JSON.stringify({ theme, variant: { theme, contract, layout, overrides: {}, hidden: [] } })),
-      [APPEARANCE_STORAGE_KEY, CONTRACT_VERSION, id, id === "t3-pill" ? "pill" : "card"] as const,
+      [APPEARANCE_STORAGE_KEY, CONTRACT_VERSION, id, "card"] as const,
     );
     await page.goto("/");
     await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", id);
@@ -562,8 +531,6 @@ for (const id of THEME_IDS) {
         }),
     );
     for (const a of endless) expect(a, "endless animations must be stepped").toMatch(/ steps\(/);
-    if (id === "t4-extreme") expect(endless.some((a) => a.startsWith("mp-t4-marquee"))).toBe(true);
-    if (id === "t5-kinetic") expect(endless.filter((a) => a.startsWith("t5-spin"))).toHaveLength(2);
 
     const fill = await page.evaluate(() => {
       const cs = getComputedStyle(document.querySelector(".mp-progress-fill")!);
@@ -805,44 +772,35 @@ async function serveWithCsp(page: import("@playwright/test").Page) {
   return () => page.evaluate(() => (window as unknown as { __cspViolations: string[] }).__cspViolations);
 }
 
-test("under the shipped CSP, a Spotify track (data: artwork, palette extraction, T5's effects, a track change) loads nothing blocked", async ({ page }) => {
+test("under the shipped CSP, a Spotify track (data: artwork, palette extraction, a track change) loads nothing blocked", async ({ page }) => {
   await fakeTauri(page, { spotify: spotifyState() });
   const violations = await serveWithCsp(page);
-  await page.addInitScript(
-    ([key, contract]) =>
-      localStorage.setItem(
-        key as string,
-        JSON.stringify({ theme: "t5-kinetic", variant: { theme: "t5-kinetic", contract, layout: "card", overrides: {}, hidden: [] } }),
-      ),
-    [APPEARANCE_STORAGE_KEY, CONTRACT_VERSION] as const,
-  );
   await page.goto("/");
   const root = page.locator(".mp-root");
-  await expect(root).toHaveAttribute("data-theme", "t5-kinetic");
+  await expect(root).toHaveAttribute("data-theme", "t1-default");
   await expect(root).toHaveAttribute("data-status", "playing");
   // The palette comes from drawing the data: artwork on a canvas.
   await expect.poll(() => root.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--mp-art-1"))).not.toBe("");
 
-  // A track change runs T5's morph and debris (which lazy-loads Matter.js) with a new data: image.
+  // A track change with a new data: image.
   const dark = fixtures["very dark artwork"].track!.artwork!;
   await emitSpotify(page, spotifyState({ seq: 4, title: OTHER.title, artist: OTHER.artist, artworkId: 2, artwork: dark }));
   await expect(page.locator("img.mp-artwork")).toHaveAttribute("src", dark);
-  const matterLoaded = () => page.evaluate(() => performance.getEntriesByType("resource").some((e) => /matter/i.test(e.name)));
-  await expect.poll(matterLoaded, { timeout: 5000 }).toBe(true);
   await page.waitForTimeout(300);
+  // Nothing is fetched lazily any more (the Matter.js chunk went with the effects, P1a).
+  expect(await page.evaluate(() => performance.getEntriesByType("resource").filter((e) => /\.js(\?|$)/.test(e.name)).length)).toBe(1);
   expect(await violations()).toEqual([]);
 });
 
-test("the production bundle runs under the shipped CSP: nothing it loads is blocked, in any theme; a remote image is", async ({ page }) => {
+test("the production bundle runs under the shipped CSP: nothing it loads is blocked; a remote image is", async ({ page }) => {
   await fakeTauri(page);
   const violations = await serveWithCsp(page);
 
   const response = await page.goto("/");
   expect(response!.headers()["content-security-policy"]).toBe(CSP);
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
-  for (const id of [...THEME_IDS.slice(1), "t1-default"]) await pickTheme(page, id);
   await page.waitForTimeout(300);
-  expect(await violations(), "the app's own scripts, styles, filters (incl. the data: dither tile) and IPC").toEqual([]);
+  expect(await violations(), "the app's own scripts, styles and IPC").toEqual([]);
 
   // Canary: proves the policy is really being enforced here, so the empty list above means something.
   await page.evaluate(() => document.body.append(Object.assign(new Image(), { src: "https://example.invalid/canary.png" })));

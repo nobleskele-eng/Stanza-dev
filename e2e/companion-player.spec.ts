@@ -14,7 +14,9 @@ test.describe.configure({ mode: "parallel" });
 
 // Written out, like production.spec.ts: changing the key would discard every saved appearance.
 const APPEARANCE_STORAGE_KEY = "mp.appearance.v1";
-const THEME_IDS = ["t1-default", "t2-artwork", "t3-pill", "t4-extreme", "t5-kinetic"]; // registry order
+// Registry order: T1 is the one bundled theme since P1a (PLAN.md D20). The loops below that took turns over the themes
+// now take them over the species, so every species still gets each check.
+const THEME_IDS = ["t1-default"];
 const SKIN_IDS = readdirSync(new URL("../companions/", import.meta.url)).filter((id) => !id.startsWith("."));
 const skinJson = (id: string) =>
   JSON.parse(readFileSync(new URL(`../companions/${id}/companion.json`, import.meta.url), "utf8")) as {
@@ -584,15 +586,13 @@ async function timeLapse(page: Page, theme: string, skin: string, { accessory = 
  * How long each time-lapse plays. A pet only reaches a corner when a walk runs out at an end of the top, and turns
  * half of those times, so on a real card a seed's first trip around can take more than half an hour (DECISIONS.md
  * 2026-10-29). Each pair plays a fixed stretch; the per-theme test below makes sure each layout gets a trip around.
+ * Every pair in both engines since P1a: with one theme, WebKit's old "one skin per theme" would cover one species.
  */
 const PLAY = { chromium: 10 * 60_000, webkit: 3 * 60_000 } as Record<string, number>;
 
-for (const [i, theme] of THEME_IDS.entries())
+for (const theme of THEME_IDS)
   for (const skin of SKIN_IDS)
     test(`time-lapse, ${theme} × ${skin}: wherever it goes, the pet stays inside the window, covers no part, and holds still once paused`, async ({ page, browserName }) => {
-      // Every pair in Chromium. WebKit's DevTools round trips are ~10× Chromium's (companion-brain.spec.ts), so there it
-      // runs one skin per theme, taking turns, which still covers every skin (docs/DECISIONS.md 2026-10-29).
-      test.skip(browserName === "webkit" && skin !== SKIN_IDS[i % SKIN_IDS.length], "WebKit: one skin per theme");
       test.setTimeout(180_000);
       const run = await timeLapse(page, theme, skin);
       while (run.elapsed() < PLAY[browserName] && !run.around()) await run.step();
@@ -616,9 +616,9 @@ for (const [i, theme] of THEME_IDS.entries())
 // rule for every outfit (place.test.ts, measure.test.ts).
 const WEAR = ["headphones", "beanie", "scarf", "bow"];
 const SPECIES_IDS = ["pilcrow", "bookworm", "cassette"];
-for (const [i, theme] of THEME_IDS.entries()) {
+for (const [i, accessory] of WEAR.entries()) {
+  const theme = THEME_IDS[i % THEME_IDS.length];
   const skin = SPECIES_IDS[i % SPECIES_IDS.length];
-  const accessory = WEAR[i % WEAR.length];
   test(`time-lapse dressed, ${theme} × ${skin} + ${accessory}: it stays inside the window and covers no part, wearing it`, async ({ page, browserName }) => {
     test.skip(browserName === "webkit", "Chromium only: the same arithmetic");
     test.setTimeout(180_000);
@@ -632,8 +632,8 @@ for (const [i, theme] of THEME_IDS.entries()) {
 // The M2 milestone gate (PLAN.md §5): every theme × every state the production player can show (the fixture matrix,
 // as Spotify's state: the strings are the dev fixtures'), served with the shipped CSP. The pet stays inside the window
 // and over no part at every step, walks while the music plays and holds still once it doesn't, with no console error
-// and nothing blocked. Species and accessories take turns. Chromium runs it all; WebKit each state once, in a theme
-// that rotates.
+// and nothing blocked. Species and accessories take turns. Both engines run every state (one theme since P1a; WebKit
+// used to run each state once, in a theme that rotated).
 const track = (name: string) => {
   const t = fixtures[name].track!;
   return { title: t.title, artist: t.artist, album: t.album ?? "", durationMs: t.durationMs! };
@@ -657,7 +657,6 @@ for (const [t, theme] of THEME_IDS.entries())
     const skin = SPECIES_IDS[k % SPECIES_IDS.length];
     const accessory = [null, ...WEAR][k % (WEAR.length + 1)];
     test(`M2 gate, ${theme} × ${name} (${skin}${accessory ? ` + ${accessory}` : ""}): inside the window, over no part, no error, nothing blocked`, async ({ page, browserName }) => {
-      test.skip(browserName === "webkit" && k % THEME_IDS.length !== 0, "WebKit: each state once, in a rotating theme");
       test.setTimeout(240_000);
       const run = await timeLapse(page, theme, skin, { accessory, state, volume, watch: true });
       if (accessory) await expect(page.locator(".mp-companion svg path.mp-pet-a1")).toHaveCount(1);
@@ -699,28 +698,13 @@ const petBox = (page: Page) =>
     return { x, y, size, mid: { x: x + size / 2, y: y + size / 2 } };
   });
 
-/**
- * Waits (real time) until no view transition runs. T5's track-change morph wraps the swap in one (Chromium), and while
- * it runs the browser hit-tests everything as the root, so no part of the page, the pet included, takes the pointer
- * (DECISIONS.md 2026-11-01). WebKit here has no `:active-view-transition`, and no morph.
- */
-const noViewTransition = (page: Page) =>
-  page.waitForFunction(() => {
-    try {
-      return !document.documentElement.matches(":active-view-transition");
-    } catch {
-      return true;
-    }
-  });
-
-for (const [i, theme] of THEME_IDS.entries())
-  test(`pointer, ${theme}: a click makes it react; it's carried over the card but never the artwork, without dragging the window; dropped over the card it falls and catches an edge`, async ({ page }) => {
+for (const [i, skin] of SKIN_IDS.entries())
+  test(`pointer, ${THEME_IDS[i % THEME_IDS.length]} × ${skin}: a click makes it react; it's carried over the card but never the artwork, without dragging the window; dropped over the card it falls and catches an edge`, async ({ page }) => {
     test.setTimeout(120_000);
-    const skin = SKIN_IDS[i % SKIN_IDS.length]; // a different species per theme
+    const theme = THEME_IDS[i % THEME_IDS.length];
     const run = await timeLapse(page, theme, skin);
     let s = await run.step();
     expect(["idle", "walk", "sit"], `${theme} × ${skin}: awake on the top to begin with`).toContain(s.state);
-    await noViewTransition(page);
 
     // A click: a reaction.
     let { mid } = await petBox(page);
@@ -766,16 +750,15 @@ for (const [i, theme] of THEME_IDS.entries())
     expect(await ipcCalls(page, "plugin:window|start_dragging"), "pressing the pet never drags the window").toEqual([]);
   });
 
-for (const [i, theme] of THEME_IDS.entries())
-  test(`shelf, ${theme}: dropped above the bottom-left corner it lands on the theme's shelf, level with the badge's base, and lives there over no part`, async ({ page, browserName }) => {
+for (const [i, skin] of SKIN_IDS.entries())
+  test(`shelf, ${THEME_IDS[i % THEME_IDS.length]} × ${skin}: dropped above the bottom-left corner it lands on the theme's shelf, level with the badge's base, and lives there over no part`, async ({ page, browserName }) => {
     test.setTimeout(150_000);
-    const skin = SKIN_IDS[(i + 1) % SKIN_IDS.length]; // not the pointer test's species for this theme
+    const theme = THEME_IDS[i % THEME_IDS.length];
     const shelf = (themeJson(theme) as { companion?: { shelf?: unknown } }).companion?.shelf;
     // Wearing something, taking turns (the gate): a dressed corner pose must still fit the shelf's door (D2c).
     const accessory = skinJson(skin).accessories ? WEAR[i % WEAR.length] : null;
     const run = await timeLapse(page, theme, skin, { accessory });
     let s = await run.step();
-    await noViewTransition(page);
     const badge = s.parts.find((p) => /\bmp-source-badge\b/.test(p.part))!;
     expect(badge, "the badge is always there").toBeDefined();
 

@@ -6,7 +6,7 @@
 // can be clicked, and carried over the card and its margin, but never over the artwork, which it's told to avoid. A
 // theme can give it a shelf inside the card (C5b, contract v10): the layer measures where, from the part it's beside.
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { hashString } from "../fx/beat";
+import { hashString } from "./hash";
 import type { ShelfDeclaration } from "../theme/variant";
 import { Companion } from "./Companion";
 import { measureOutline, measureShelf, shelfLine, type Box, type Shelf } from "./measure";

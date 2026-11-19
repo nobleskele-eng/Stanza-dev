@@ -332,7 +332,6 @@ function ProductionApp({ boot }: { boot: Boot }) {
         theme={appearance.theme}
         overrides={dom.properties}
         hidden={appearance.variant.hidden}
-        fx={{ ...manifests[appearance.theme].fx, ...dom.effects }}
         platform="windows"
         onPlayPause={() => store?.playPause()}
         onNext={() => store?.next()}

@@ -4374,3 +4374,93 @@ one of the skin layers (PLAN.md §4b), so nothing structural changes.
   - Not run: `tsc`, Playwright, `cargo test`, the real exe. No code, test, or doc that code reads (COPY.md,
     THEME_CONTRACT.md) changed.
 - **Next:** P1a: remove the effects layer and themes T2–T5. T1 stays, hard-wired, until the home.
+
+## 2026-11-18 — P1a: the effects layer and themes T2–T5 removed
+
+- **Picked up:** written on 2026-11-17 and stopped by accident before any check, log or commit. Finished, checked
+  and committed on 2026-11-18, so the docs date P1a to the 18th. Left over from the 17th: a comment in
+  `src/window/nativeWindow.ts` that still cited `--mp-beat`, a placeholder for the shortest shelf in COMPANION.md, and
+  this entry.
+- **Gone (code):**
+  - `src/fx/` whole: shapes, the waveform, the simulated beat (`beat.ts`, `useBeat`), the text effects (typewriter,
+    ripple, liquid, split-flap), flow, the track-change morph (`useTrackTransition`), debris, the artwork filters
+    (`artFilter.ts`, `.mp-fx-filters`), `fx.css`. Their unit tests (artFilter, beat, debrisLayout, flap) and e2e specs
+    (fx, flap, flow, morph, debris).
+  - The Player's `fx` prop and every `data-fx-*` attribute. The variant's `effects` with `validateEffects`,
+    `EFFECT_KEYS`, `TEXT_FX` and the `effect-invalid` code. `theme.json` `fx`. The dev harness's effect checkboxes and
+    `?fx=`. The guard's pointer-events lock on the three decorative layers. T1's waveform rules.
+  - `animejs`, `matter-js`, `@splitflap/core` and `@types/matter-js`.
+  - Themes T2–T5: their folders, the registry, `shell.css`'s imports, the review sheet's groups.
+  - `scripts/settings-sheet.mjs`, the builder of the M3 L4 design round's sheet: it drew T2–T5's captures and
+    `theme.json`, so it can't run any more. The sheet it made (`docs/design/l4-settings-concepts.png`) stays.
+- **Moved:** `hashString` to `src/companion/hash.ts`, with a test against FNV-1a's published values. `mulberry32` had
+  no caller left (the brain has its own unrolled copy), so it went.
+- **Your saved settings:** a saved T2–T5 opens T1 as shipped (the old theme's customisation dropped), the companion
+  kept, and is saved so. That's the existing path for a theme that no longer exists, now tested for these four
+  (unit and e2e). A variant saved with `effects` now reports `unknown-key`, which drops that variant and keeps the
+  theme. No shipped code ever wrote `effects` (the customizer was never built), and yours has none.
+- **A user theme's `fx` is ignored now, not refused** (`bad-fx` is gone): it switched on effects that no longer exist,
+  so a theme carrying one still loads.
+- **Tests rewritten where T2–T5 stood in as "another theme":**
+  - The appearance unit tests switch to a synthetic second manifest.
+  - Picking a theme from the menu (clearing the old overrides, saving, the window growing to both sizes first) moved
+    from `production.spec.ts` to `user-themes.spec.ts`, with a user theme as the second theme. Its fake IPC log now
+    records which theme was on screen at each call. `production.spec.ts` keeps "picking the theme already on screen
+    changes nothing".
+  - The guard tests run on T1. The old reason for T2 (T1's own clip-path and animation on `.mp-artwork` would beat a
+    plain hostile rule on specificity) went with M3 L1's layers: the hostile sheet is unlayered, so only the guard
+    stops it.
+  - `companion-player.spec.ts` loops over species where it looped over themes, so every species still gets each
+    check: the pointer and shelf tests now run once per species, not once per theme. WebKit runs every time-lapse
+    pair and every gate state; it used to run a rotation, which with one theme would have covered one species.
+  - `contractDoc.test.ts` checks that none of the removed names appear in THEME_CONTRACT.md outside its changelog. Its
+    custom-property scan now reads the structure, guard, companion and theme CSS (it read `src/fx` before), with
+    numbered families (`--mp-art-N`, `--mp-pet-N`, `--mp-acc-N`) documented as ranges.
+- **THEME_CONTRACT.md:** the removals are one changelog entry with no version bump (CLAUDE.md), and their sections are
+  gone: the effect attributes, parts, variable and tokens, `fx`, the variant's `effects`, and T2's and T3's annotated
+  examples. The `pill` section says no shipped theme uses it.
+- **Left for later, by the plan:** the theme list in the right-click menu (P1b: until then it's how a user theme is
+  picked); the `pill` and `strip` layouts (P1c: the dev harness and three specs still open `strip`); COPY.md's T2–T5
+  names and effect slots (P1c clears COPY.md's theme slots; nothing reads the four names now).
+- **Bundle** (`npm run build`, HEAD built from a clean export for the "before"):
+  - main JS 418.55 → 354.05 kB (gzip 127.39 → 103.32);
+  - CSS 40.30 → 13.80 kB (gzip 6.79 → 3.32);
+  - the Matter.js chunk loaded on the first debris spill (83.77 kB, gzip 26.23): gone. One JS file now.
+- **Tests** (before = the last full run, 2026-11-08; the code was the same until this slice):
+  - `tsc` clean.
+  - Vitest 622 → **573** (27 → 24 files: four effect test files gone, `hash.test.ts` new).
+  - Playwright, Chromium + WebKit, 1,024 → 386 listed: **377 passed, 9 skipped, 0 failed** (959 passed and 65
+    skipped before), 6.8 minutes. Compared title by title with HEAD's list: everything that went is an effect test
+    or a T2–T5 copy of a check T1 still runs; added are the per-species pointer and shelf tests, the moved theme
+    switch, the migration test and "picking the theme already on screen". The 9 skips are all WebKit by design:
+    four in `companion-brain.spec.ts` and five Chromium-only time-lapses. The 65 before were mostly WebKit's rotation.
+  - `cargo test` 35 → **35** (no Rust changed).
+  - `npm run tauri build -- --no-bundle`: OK, no warnings, check-fixtures-excluded OK.
+- **COMPANION.md's shortest shelf:** 37 art px now (the pilcrow at 125%, from the shelf spec's annotation; 46 at
+  100%), against 36 when four themes were measured.
+- **Real exe (ran).** Your window-state file was backed up first, and your saved settings were read first so they
+  could be put back exactly. Nothing in Spotify was pressed, no titles were logged, and the cursor never moved.
+  - **Old build first, as the baseline** (the 2026-11-08 exe): your settings are T1, nothing customised, the pet off
+    (pilcrow). Spotify wasn't running, so it showed the not-running state. Then, with the pet switched on for the
+    check (your music was on by then, below): 30 s, eight states seen, every pixel inside the window and over no
+    part, no errors.
+  - **You started Spotify and played with the pet meanwhile:** 7 of those seconds were `air/held`, a drag my probe
+    never makes. Playing, it showed your track; the pet climbed the right side (31 moves in 20 s), every check clean.
+  - **New build:** T1, your track shown (paused by then), no `data-fx-*` attribute and no effect part (the old build
+    still had its hidden filter `<svg>`), no console errors after a reload, the window at the same spot. The pet asleep
+    on the top held perfectly still for 30 s (right for paused music) with every pixel clean. A synthetic click woke it
+    and it went back to sleep, with no window drag. Under reduced motion the same click does nothing, as `poke`
+    intends.
+  - **The migration in the real storage:** a saved T5 with an accent override and a hidden part opened T1 with nothing
+    customised, your companion setting kept, at 340 × 600 in the same spot, and was saved as T1.
+  - **Put back:** your saved settings, byte for byte (checked after a reload); the window-state file was unchanged by
+    the runs (same hash as the backup). Stanza is closed.
+  - Not seen in the new build: the pet while music plays (your music was paused during the check). The e2e covers
+    it, and the brain is unchanged apart from where `hashString` lives.
+- **Surprises:**
+  - The exe's page title is still the Tauri template's ("Tauri + React + Typescript", `index.html`, with Vite's
+    favicon). Nothing shows it (the window's title is "Stanza"), so it's left for P6's shipping pass. My probe now finds
+    the player by `.mp-root`, not by title.
+  - Your own saved theme is T1, so your next launch won't exercise the T2–T5 path. It was exercised above.
+- **Next:** P1b: user themes, variants and their Rust side go, the saved setting shrinks to the pet's (yours carried
+  over), and the pet on by default (D25, a default you haven't confirmed: re-asked there).

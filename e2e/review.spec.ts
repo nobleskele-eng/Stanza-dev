@@ -10,14 +10,8 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 const url = (fixture: string, layout = "card", theme = "t1-default") =>
   `/?fixture=${encodeURIComponent(fixture)}&layout=${layout}&theme=${theme}`;
 
-// One entry per theme built so far (docs/PLAN.md §4 theme roster).
-const THEMES = [
-  { id: "card-t1", themeId: "t1-default", layout: "card" },
-  { id: "card", themeId: "t2-artwork", layout: "card" },
-  { id: "pill", themeId: "t3-pill", layout: "pill" },
-  { id: "card-extreme", themeId: "t4-extreme", layout: "card" },
-  { id: "card-kinetic", themeId: "t5-kinetic", layout: "card" },
-];
+// One entry per bundled theme: T1 only since P1a (PLAN.md D20).
+const THEMES = [{ id: "card-t1", themeId: "t1-default", layout: "card" }];
 
 for (const { id, themeId, layout } of THEMES) {
   for (const name of Object.keys(fixtures)) {
@@ -49,11 +43,4 @@ test("review images: layouts, hover, keyboard focus", async ({ page }, testInfo)
   await page.keyboard.press("Tab"); // → play button
   await expect(page.locator(".mp-btn-play")).toBeFocused();
   await page.getByTestId("matrix-cell").screenshot({ path: out("interaction--keyboard-focus-play"), animations: "disabled" });
-
-  // T3's whole identity is the collapsed/expanded pill — worth its own before/after pair.
-  await page.goto(url("typical / all caps", "pill", "t3-pill"));
-  await page.getByTestId("matrix-cell").screenshot({ path: out("interaction--pill-collapsed"), animations: "disabled" });
-  await page.locator(".mp-window").hover();
-  await expect(page.locator(".mp-root")).toHaveAttribute("data-hover", "true");
-  await page.getByTestId("matrix-cell").screenshot({ path: out("interaction--pill-expanded-hover"), animations: "disabled" });
 });

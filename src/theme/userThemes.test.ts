@@ -50,19 +50,17 @@ describe("parseUserManifest", () => {
     expect(code({ layouts: ["card", 3] })).toBe("bad-layout");
     expect(code({ window: { width: 280 } })).toBe("bad-window");
     expect(code({ window: { width: 280, height: 9000 } })).toBe("bad-window");
-    expect(code({ fx: { shapes: "yes" } })).toBe("bad-fx");
     expect(code({ companion: { shelf: { side: "up", beside: ".mp-artwork" } } })).toBe("bad-companion");
     expect(code({ controls: { "--mp-progress": { type: "number" } } })).toBe("bad-controls"); // app-provided
     expect(code({ controls: { "--mp-bg": { type: "colour" } } })).toBe("bad-controls");
     expect(code({ controls: { "--mp-bg": { type: "color", url: "x" } } })).toBe("bad-controls");
   });
 
-  it("keeps valid optional fields: fx, a shelf, controls, extra layouts", () => {
+  it("keeps valid optional fields: a shelf, controls, extra layouts", () => {
     const r = parseUserManifest(
       {
         ...good(),
         layouts: ["strip"],
-        fx: { shapes: true, title: "ripple" },
         companion: { shelf: { side: "left", beside: ".mp-source-badge" } },
         controls: { "--mp-bg": { type: "color" }, "--mp-radius-window": { type: "length", min: 0, max: 32 } },
       },
@@ -71,11 +69,18 @@ describe("parseUserManifest", () => {
     expect(r).toMatchObject({
       manifest: {
         layouts: ["strip"],
-        fx: { shapes: true, title: "ripple" },
         companion: { shelf: { side: "left", beside: ".mp-source-badge" } },
         controls: { "--mp-bg": { type: "color" }, "--mp-radius-window": { type: "length", min: 0, max: 32 } },
       },
     });
+  });
+
+  it("ignores an `fx` field, valid or not: the effects it switched on are gone (P1a), so it refuses nothing", () => {
+    for (const fx of [{ shapes: true, title: "ripple" }, { shapes: "yes" }, "x"]) {
+      const r = parseUserManifest({ ...good(), fx }, "fixture-paper");
+      expect(r, JSON.stringify(fx)).toHaveProperty("manifest");
+      expect((r as { manifest: object }).manifest, JSON.stringify(fx)).not.toHaveProperty("fx");
+    }
   });
 
   it("names it with the trimmed name, the menu's only text for it", () => {
@@ -93,12 +98,12 @@ describe("parseUserThemes", () => {
   });
 
   it("reports Rust's broken folders and its own refusals, and offers none of them", () => {
-    const taken = { ...good(), id: "t2-artwork" };
+    const taken = { ...good(), id: "t1-default" };
     const { themes, problems } = parseUserThemes(
       [
         { kind: "broken", folder: "a", error: "no-css" },
         { kind: "broken", folder: "b" },
-        ok(taken, "t2-artwork"),
+        ok(taken, "t1-default"),
         ok({ ...good(), contract: 1 }),
         { kind: "ok", folder: "c", manifest: good() }, // no css
         { kind: "weird", folder: "d" },
@@ -112,7 +117,7 @@ describe("parseUserThemes", () => {
     expect(problems).toEqual([
       { folder: "a", code: "no-css" },
       { folder: "b", code: "broken" },
-      { folder: "t2-artwork", code: "id-taken" },
+      { folder: "t1-default", code: "id-taken" },
       { folder: "fixture-paper", code: "contract-mismatch" },
       { folder: "c", code: "broken" },
       { folder: "d", code: "broken" },

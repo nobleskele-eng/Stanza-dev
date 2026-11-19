@@ -6,7 +6,7 @@ import type { Skin } from "../src/companion/skin";
 import type { ThemeManifest } from "../src/theme/variant";
 
 // Contract v10 (M2 C5b): a theme's declared shelf has room for every species in every fixture state. The dev harness
-// renders each card theme × fixture; the boxes it lays out go through the same pure functions the companion's layer
+// renders each card theme (T1 only since P1a) × fixture; the boxes it lays out go through the same pure functions the companion's layer
 // uses (`shelfLine`, `measureShelf`), at 100% (2 px per art pixel) and 125% (2.4). On the shelf nothing can cover a
 // part (`measureShelf` trims it so); this checks that what's left is a real shelf, with its door, in every state.
 
@@ -26,7 +26,7 @@ const SHORTEST = 16;
 
 test("every shelf-declaring theme is a card theme with its shelf beside the badge", () => {
   expect(THEMES.map((m) => [m.id, m.layout, m.companion!.shelf])).toEqual(
-    ["t1-default", "t2-artwork", "t4-extreme", "t5-kinetic"].map((id) => [id, "card", { side: "left", beside: ".mp-source-badge" }]),
+    ["t1-default"].map((id) => [id, "card", { side: "left", beside: ".mp-source-badge" }]),
   );
 });
 

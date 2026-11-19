@@ -12,7 +12,9 @@ import { CONTRACT_VERSION } from "../src/theme/variant";
 test.use({ baseURL: "http://localhost:4173" });
 
 const APPEARANCE_STORAGE_KEY = "mp.appearance.v1";
-const BUNDLED = ["t1-default", "t2-artwork", "t3-pill", "t4-extreme", "t5-kinetic"];
+// T1 is the one bundled theme since P1a (PLAN.md D20): the first user theme is item BUNDLED.length in the menu.
+const BUNDLED = ["t1-default"];
+const FIRST_USER = BUNDLED.length;
 const FIXTURE_DIR = "dev/fixtures/user-themes";
 const FAKE_ROOT = String.raw`C:\fake\themes`;
 const fixtureJson = (id: string) => JSON.parse(readFileSync(`${FIXTURE_DIR}/${id}/theme.json`, "utf8")) as Record<string, unknown> & { name: string; window: { width: number; height: number } };
@@ -48,7 +50,8 @@ const okEntry = (folder: string, manifest: unknown = fixtureJson(folder)) => ({
   css: `${FAKE_ROOT}\\${folder}\\theme.css`,
 });
 
-type IpcCall = { cmd: string; args: Record<string, unknown> };
+/** `theme`: the `data-theme` on screen when the call was made. */
+type IpcCall = { cmd: string; args: Record<string, unknown>; theme: string | null };
 
 /**
  * The fake: IPC log, `user_themes`, Tauri's `convertFileSrc` (whole path as one encoded segment, like the real one),
@@ -126,7 +129,7 @@ async function fakeTauri(page: Page, entries: unknown[], { userThemesDelayMs = 0
           metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
           convertFileSrc: (path: string, protocol = "asset") => `http://${protocol}.localhost/${encodeURIComponent(path)}`,
           invoke: (cmd: string, args: unknown) => {
-            calls.push({ cmd, args: JSON.parse(JSON.stringify(args ?? {})) });
+            calls.push({ cmd, args: JSON.parse(JSON.stringify(args ?? {})), theme: document.querySelector(".mp-root")?.getAttribute("data-theme") ?? null });
             if (cmd === "user_themes") {
               const answer = JSON.parse(JSON.stringify(listed));
               return userThemesDelayMs ? new Promise((r) => setTimeout(() => r(answer), userThemesDelayMs)) : Promise.resolve(answer);
@@ -217,13 +220,13 @@ const paperLook = (page: Page) =>
   });
 const lastSize = async (page: Page) => (await ipcCalls(page, "plugin:window|set_size")).at(-1)?.args.value;
 
-test("a user theme is offered after the five bundled ones, by its theme.json name", async ({ page }) => {
+test("a user theme is offered after the bundled one, by its theme.json name", async ({ page }) => {
   const fake = await fakeTauri(page, [okEntry("fixture-paper")]);
   await page.goto("/");
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
   const items = await themeItems(page);
   expect(items.map((i) => i.text)).toEqual([...BUNDLED.map(themeName), PAPER.name]);
-  expect(items.map((i) => i.checked)).toEqual([true, false, false, false, false, false]);
+  expect(items.map((i) => i.checked)).toEqual([true, false]);
   expect((await ipcCalls(page, "user_themes")).length).toBe(1);
   // Nothing of it is loaded until it's picked.
   expect(fake.served).toEqual([]);
@@ -234,7 +237,7 @@ test("picking it loads its CSS into the theme layer first, then applies, sizes a
   const fake = await fakeTauri(page, [okEntry("fixture-paper")]);
   await page.goto("/");
   await expect(page.locator(".mp-artwork")).toBeVisible();
-  await pick(page, (await themeItems(page))[5]);
+  await pick(page, (await themeItems(page))[FIRST_USER]);
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "fixture-paper");
   const look = await paperLook(page);
   expect(look).toMatchObject({ theme: "fixture-paper", marker: "1", artOpacity: "1", sheets: ["fixture-paper"] });
@@ -253,6 +256,53 @@ test("picking it loads its CSS into the theme layer first, then applies, sizes a
   expect(await fake.problems()).toEqual([]);
 });
 
+// Moved here from production.spec.ts in P1a, when T2–T5 went: a user theme is now the only other theme to pick.
+test("picking a theme clears the old one's overrides and saves it; when neither window holds the other it grows to both first", async ({ page }) => {
+  await page.addInitScript(
+    ([key, contract]) =>
+      localStorage.setItem(
+        key as string,
+        JSON.stringify({ theme: "t1-default", variant: { theme: "t1-default", contract, layout: "card", overrides: { "--mp-accent": "#123456" }, hidden: ["album"] } }),
+      ),
+    [APPEARANCE_STORAGE_KEY, CONTRACT_VERSION] as const,
+  );
+  // Wider and shorter than T1's 340 × 600, so neither window holds the other.
+  const wide = { ...PAPER, window: { width: 400, height: 300 } };
+  const fake = await fakeTauri(page, [okEntry("fixture-paper", wide)]);
+  await page.goto("/");
+  const root = page.locator(".mp-root");
+  await expect(root).toHaveAttribute("data-hide-album");
+  await expect.poll(async () => (await ipcCalls(page, "plugin:window|set_size")).length).toBe(1);
+  const sizesFrom = async (n: number) =>
+    (await ipcCalls(page, "plugin:window|set_size")).slice(n).map((c) => ({ size: c.args.value, during: c.theme }));
+
+  let n = (await ipcCalls(page, "plugin:window|set_size")).length;
+  await pick(page, (await themeItems(page))[FIRST_USER]);
+  await expect(root).toHaveAttribute("data-theme", "fixture-paper");
+  await expect(root).not.toHaveAttribute("data-hide-album");
+  expect(await root.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--mp-accent"))).toBe("");
+  expect(await stored(page)).toMatchObject({ theme: "fixture-paper", variant: { theme: "fixture-paper", overrides: {}, hidden: [] } });
+  // Grown to both while T1 still shows, then the new theme's exact size once it's on screen: neither is ever clipped.
+  await expect.poll(() => sizesFrom(n)).toEqual([
+    { size: { Logical: { width: 400, height: 600 } }, during: "t1-default" },
+    { size: { Logical: { width: 400, height: 300 } }, during: "fixture-paper" },
+  ]);
+  // The menu now checks it, and the first menu and its picker submenu (C6a) were released (pictures are kept).
+  expect((await themeItems(page)).map((i) => i.checked)).toEqual([false, true]);
+  expect((await ipcCalls(page, "plugin:resources|close")).length).toBe(2);
+  await closeMenu(page);
+
+  // And back the same way.
+  n = (await ipcCalls(page, "plugin:window|set_size")).length;
+  await pick(page, (await themeItems(page))[0]);
+  await expect(root).toHaveAttribute("data-theme", "t1-default");
+  await expect.poll(() => sizesFrom(n)).toEqual([
+    { size: { Logical: { width: 400, height: 600 } }, during: "fixture-paper" },
+    { size: { Logical: { width: 340, height: 600 } }, during: "t1-default" },
+  ]);
+  expect(await fake.problems()).toEqual([]);
+});
+
 test("a saved user theme paints first time with its CSS already loaded", async ({ page }) => {
   await saveTheme(page, "fixture-paper", { on: false, skin: "bookworm", palette: "default", accessory: null });
   const fake = await fakeTauri(page, [okEntry("fixture-paper")]);
@@ -263,7 +313,7 @@ test("a saved user theme paints first time with its CSS already loaded", async (
   await expect.poll(() => lastSize(page)).toEqual({ Logical: PAPER.window });
   expect(await stored(page)).toMatchObject({ theme: "fixture-paper", companion: { skin: "bookworm" } });
   // The menu checks it.
-  expect((await themeItems(page)).map((i) => i.checked)).toEqual([false, false, false, false, false, true]);
+  expect((await themeItems(page)).map((i) => i.checked)).toEqual([false, true]);
   expect(await fake.problems()).toEqual([]);
 });
 
@@ -272,11 +322,11 @@ test("switching to a bundled theme removes the user theme's sheet; switching bac
   const fake = await fakeTauri(page, [okEntry("fixture-paper")]);
   await page.goto("/");
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "fixture-paper");
-  await pick(page, (await themeItems(page))[1]);
-  await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t2-artwork");
+  await pick(page, (await themeItems(page))[0]);
+  await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
   await expect.poll(async () => (await paperLook(page)).sheets).toEqual([]);
-  expect((await stored(page)).theme).toBe("t2-artwork");
-  await pick(page, (await themeItems(page))[5]);
+  expect((await stored(page)).theme).toBe("t1-default");
+  await pick(page, (await themeItems(page))[FIRST_USER]);
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "fixture-paper");
   expect(await paperLook(page)).toMatchObject({ marker: "1", sheets: ["fixture-paper"] });
   expect(await fake.problems()).toEqual([]);
@@ -285,16 +335,16 @@ test("switching to a bundled theme removes the user theme's sheet; switching bac
 test("broken, clashing and refused themes are never offered; their codes are logged", async ({ page }) => {
   const fake = await fakeTauri(page, [
     { kind: "broken", folder: "aa-no-css", error: "no-css" },
-    okEntry("t2-artwork", { ...PAPER, id: "t2-artwork" }),
+    okEntry("t1-default", { ...PAPER, id: "t1-default" }),
     okEntry("fixture-paper", { ...PAPER, contract: CONTRACT_VERSION - 1 }),
-    okEntry("fixture-paper", { ...PAPER, fx: { shapes: "please" } }),
+    okEntry("fixture-paper", { ...PAPER, companion: { shelf: "left" } }),
   ]);
   await page.goto("/");
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
   expect((await themeItems(page)).map((i) => i.text)).toEqual(BUNDLED.map(themeName));
   await expect.poll(() => fake.warnings.join("\n")).toContain("no-css");
   const logged = fake.warnings.join("\n");
-  for (const code of ["no-css", "id-taken", "contract-mismatch", "bad-fx"]) expect(logged).toContain(code);
+  for (const code of ["no-css", "id-taken", "contract-mismatch", "bad-companion"]) expect(logged).toContain(code);
   expect(fake.served).toEqual([]);
   expect(await fake.problems()).toEqual([]);
 });
@@ -315,7 +365,7 @@ test("a user theme whose CSS won't load: picking it changes nothing; saved, the 
   await fakeTauri(page, [missing]);
   await page.goto("/");
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
-  await pick(page, (await themeItems(page))[5]);
+  await pick(page, (await themeItems(page))[FIRST_USER]);
   await page.waitForTimeout(500);
   expect(await paperLook(page)).toMatchObject({ theme: "t1-default", sheets: [] });
   expect((await stored(page)).theme).toBe("t1-default");
@@ -485,8 +535,8 @@ test("the theme on screen breaks mid-edit: it stays as it last loaded, still off
   await closeMenu(page);
   expect(await paperLook(page)).toMatchObject({ theme: "fixture-paper", marker: "1", sheets: ["fixture-paper"] });
   // A theme.json the frontend refuses counts the same.
-  await edited(page, [okEntry("fixture-paper", { ...PAPER, fx: { shapes: "please" } })], ["fixture-paper"]);
-  await expect.poll(() => fake.warnings.join("\n")).toContain("bad-fx");
+  await edited(page, [okEntry("fixture-paper", { ...PAPER, companion: { shelf: "left" } })], ["fixture-paper"]);
+  await expect.poll(() => fake.warnings.join("\n")).toContain("bad-companion");
   expect(await onScreen(page)).toBe("fixture-paper#1");
   await edited(page, [editPaper(fake)], ["fixture-paper"]);
   await expect.poll(() => onScreen(page)).toBe("fixture-paper#2");
@@ -540,7 +590,7 @@ test("saves arriving while a reload loads are merged into one more reload, endin
 test("a theme edited while not on screen shows its latest CSS when picked", async ({ page }) => {
   const fake = await fakeTauri(page, [okEntry("fixture-paper")]);
   await page.goto("/");
-  await pick(page, (await themeItems(page))[5]);
+  await pick(page, (await themeItems(page))[FIRST_USER]);
   await expect.poll(() => onScreen(page)).toBe("fixture-paper#1");
   await pick(page, (await themeItems(page))[0]);
   await expect.poll(() => onScreen(page)).toBe("t1-default#");
@@ -552,7 +602,7 @@ test("a theme edited while not on screen shows its latest CSS when picked", asyn
       return last;
     })
     .toBe(PAPER_V2.name);
-  await pick(page, (await themeItems(page))[5]);
+  await pick(page, (await themeItems(page))[FIRST_USER]);
   await expect.poll(() => onScreen(page)).toBe("fixture-paper#2");
   expect(await fake.problems()).toEqual([]);
 });
@@ -600,9 +650,9 @@ test("a save made while the app is still listing the themes at launch is not mis
   expect(await fake.problems()).toEqual([]);
 });
 
-// The M3 L3 gate (PLAN.md): 20 swaps, every frame recorded, none unstyled or mixed. Picks between bundled and user
-// themes (both ways, and user to user) and live edits of the theme on screen, back and forth, plus edits made off
-// screen that the next pick must show.
+// The M3 L3 gate (PLAN.md): 20 swaps, every frame recorded, none unstyled or mixed. Picks between the bundled theme and
+// user themes (both ways, and user to user) and live edits of the theme on screen, back and forth, plus edits made off
+// screen that the next pick must show. (Until P1a the bundled picks went to T1–T5 in turn; T1 is the one left.)
 test("gate: 20 swaps (picks and live edits), every frame drawn styled, never a mix", async ({ page }) => {
   test.setTimeout(120_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -628,8 +678,8 @@ test("gate: 20 swaps (picks and live edits), every frame drawn styled, never a m
     await edited(page, listing(), ["fixture-paper"]);
   }
   const steps: (string | 1 | 2)[] = [
-    "fixture-paper", 2, "t2-artwork", "fixture-ink", "fixture-paper", 1, 2, "t3-pill", 1, "fixture-paper", "fixture-ink",
-    "t4-extreme", "fixture-paper", 2, "t5-kinetic", 1, "fixture-ink", "fixture-paper", 2, "t1-default", "fixture-paper", 1,
+    "fixture-paper", 2, "t1-default", "fixture-ink", "fixture-paper", 1, 2, "t1-default", 1, "fixture-paper", "fixture-ink",
+    "t1-default", "fixture-paper", 2, "t1-default", 1, "fixture-ink", "fixture-paper", 2, "t1-default", "fixture-paper", 1,
   ];
   let swaps = 0;
   let current = "t1-default";

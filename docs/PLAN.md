@@ -5,8 +5,8 @@
 
 Version 3 · 2026-11-16 · Status: **pets first** (D20–D25; your call, 2026-11-16: "ditch themes").
 - **Built and staying:** real Spotify music on Windows (M1); the pet, with three species, five palettes each and four accessories, travelling the card's outline, clickable, picked up and dropped (M2); the window (frameless, transparent, click-through); the settings window's shell (M3 L4a).
-- **Built and being retired:** the theme system (five themes, the picker, user themes, live reload, variants; theme contract v12) and the effects layer. The last commit with them is tagged `themes-final`.
-- **Next:** P1, clearing the ground (§5). Then the home (§4c) and what the pet does with your music (§4d).
+- **Built and being retired:** the theme system (the picker, user themes, live reload, variants; theme contract v12, and T1 as a temporary face). The effects layer and themes T2–T5 went in P1a (2026-11-18). The last commit with all of it is tagged `themes-final`.
+- **Next:** P1b, then P1c: the rest of clearing the ground (§5). Then the home (§4c) and what the pet does with your music (§4d).
 
 Version 2 (2026-10-17, "real music, then a companion") and version 1 (2026-09-11) are in git history.
 
@@ -176,9 +176,9 @@ Kept as written in v1 (history). Later surprises live in `docs/DECISIONS.md`.
 │   ├─ SpotifyAdapter · macOS (AppleScript) ○ post-launch              │
 │   └─ Shell: window state ✓ (position only), tray ○,                  │
 │      autostart ○, single-instance ○ (P6)                             │
-│ ✗ REMOVED BY P1                                                      │
+│ ✗ REMOVED BY P1 (the effects layer, src/fx, went in P1a)             │
 │   theme layer and ThemeService (scan, validate, watch files),        │
-│   variants, the effects layer (src/fx)                               │
+│   variants                                                           │
 └──────────────────────────────────────────────────────────────────────┘
 ✓ on main   ○ planned (step in §5)   ✗ on main today, removed by P1
 ```
@@ -465,9 +465,10 @@ Every step ends in a gate. Nothing moves forward on "should work." Work runs as 
   - **M2 The pet** (automated gate passed 2026-11-07): renderer, skin format v2, the brain, the whole outline, click / pick up / drop, a shelf, the picker, three species × five palettes × four accessories, the lab.
   - **The window** (Slices 2, 3, 5, 6): frameless, transparent, always on top, click-through, drag, position remembered, a real CSP.
   - **M3 L4a:** the settings window's shell and its companion section.
-- **Built and being retired (D20, D21):** the five themes and the theme list in the menu (Slice 4), the remembered theme and variant (Slice 1), user themes and live reload (M3 L2/L3), the `theme` and `user` cascade layers (M3 L1), the effects layer. Tag `themes-final`.
+- **Built and being retired (D20, D21):** the theme list in the menu (Slice 4), the remembered theme and variant (Slice 1), user themes and live reload (M3 L2/L3), the `theme` and `user` cascade layers (M3 L1), T1 until the home. Tag `themes-final`.
+- **Removed (P1a, 2026-11-18):** themes T2–T5 and the effects layer.
 - **Dropped unbuilt:** M3 L4b (theme previews), L5 (customizer), L6 (snippets, theme `.zip`), S7 (genre fonts).
-- **Tests at the last full run (2026-11-08):** 622 unit (Vitest), 959 e2e + 65 skipped (Playwright, Chromium + WebKit), `cargo test` 35. P1 removes the theme and effect tests with their features, so the counts drop; each P1 slice reports the new ones.
+- **Tests at the last full run (2026-11-18, P1a):** 573 unit (Vitest), 377 e2e + 9 skipped (Playwright, Chromium + WebKit), `cargo test` 35. P1 removes the theme and effect tests with their features, so the counts drop; each P1 slice reports the new ones (P1a's came down from 622, 959 + 65 and 35).
 - **Open from before, still open:** your visual review of the pet (the M2 gate); CPU with music playing; the Store build of Spotify; real 125%/150% displays.
 
 ### History: v2's milestones
@@ -492,20 +493,20 @@ This plan, the decision logged (DECISIONS.md), `CLAUDE.md`'s direction, contract
 
 ### P1 — Clear the ground
 Remove what D20 and D21 retire, in three slices that each leave `main` working. T1 stays, hard-wired, as a temporary face until the home (P3).
-- **P1a Effects, and the other four themes.**
+- **P1a Effects, and the other four themes.** Done 2026-11-18 (DECISIONS.md).
   - `src/fx/` (shapes, waveform, the simulated beat, text effects, split-flap, flow, morph, debris), the `fx` field and the variant's `effects`, and their tests.
   - The libraries only they use: `animejs`, `matter-js`, `@splitflap/core`.
-  - Themes T2–T5, and the theme list in the right-click menu. The pet's items and the gear stay.
-  - `hashString` and `mulberry32` move from `src/fx/beat.ts` to the pet, which uses them.
+  - Themes T2–T5. The pet's items and the gear stay. The theme list in the right-click menu moved to P1b: it is how a user theme is picked until P1b removes them.
+  - `hashString` moves from `src/fx/beat.ts` to the pet (`src/companion/hash.ts`). `mulberry32` had no caller left: the brain has its own unrolled copy.
 - **P1b User themes, variants, the saved appearance.**
-  - `src/theme/userThemes.ts`, `liveThemes.ts` and the variant model.
+  - `src/theme/userThemes.ts`, `liveThemes.ts` and the variant model, and the theme list in the right-click menu.
   - Rust: `themes.rs`, `theme_watch.rs`, the `notify` crate, the asset protocol and its CSP entries.
   - The settings window's themes section and Reset appearance; the fixtures in `dev/fixtures/user-themes` and `user-theme-edits`.
   - The saved setting shrinks to the pet's, with your current choice carried over.
   - The pet on by default (D25).
 - **P1c The contract.**
   - `docs/THEME_CONTRACT.md` and its doc tests retire. `docs/HOME.md` starts as the short list of the parts that remain and the guard's rules, and `CLAUDE.md` points at it.
-  - The cascade layers shrink to what's left.
+  - The cascade layers shrink to what's left, and so do the layouts: `pill` and `strip` have no theme since P1a (the dev harness and three e2e specs still open `strip`).
   - COPY.md's theme, effect, customizer and snippet slots go (about 28 of the 68 empty ones).
 - **Gate (each slice):** `tsc`, Vitest, Playwright in both engines, `cargo test`, `npm run build` with the fixtures check. In the real exe: it starts, shows your music, the pet behaves as before, and (P1b) your saved pet survives the change of format. Each slice reports test counts and bundle size before and after.
 

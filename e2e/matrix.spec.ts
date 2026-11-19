@@ -2,14 +2,8 @@ import { expect, test } from "@playwright/test";
 import { fixtures } from "../dev/fixtures/nowPlaying";
 import { WCAG_AA_NORMAL, contrastRatio, parseColor } from "../src/theme/contrast";
 
-// One entry per theme built so far (docs/PLAN.md §4 theme roster).
-const THEMES = [
-  { id: "T1", themeId: "t1-default", layout: "card" },
-  { id: "T2", themeId: "t2-artwork", layout: "card" },
-  { id: "T3", themeId: "t3-pill", layout: "pill" },
-  { id: "T4", themeId: "t4-extreme", layout: "card" },
-  { id: "T5", themeId: "t5-kinetic", layout: "card" },
-];
+// One entry per bundled theme: T1 only since P1a (PLAN.md D20).
+const THEMES = [{ id: "T1", themeId: "t1-default", layout: "card" }];
 
 const TEXT_PARTS = [
   ".mp-title",

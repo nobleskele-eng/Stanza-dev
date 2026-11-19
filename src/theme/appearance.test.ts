@@ -11,6 +11,11 @@ import {
 } from "./appearance";
 import { DEFAULT_SKIN, SKINS } from "../companion/registry";
 import { DEFAULT_THEME, MANIFESTS } from "./registry";
+import type { ThemeManifest } from "./variant";
+
+/** A second theme to switch to: only T1 is bundled since P1a, and a user theme is just another manifest here. */
+const OTHER: ThemeManifest = { ...MANIFESTS[DEFAULT_THEME], id: "other-theme", name: "Other" };
+const TWO: Record<string, ThemeManifest> = { ...MANIFESTS, [OTHER.id]: OTHER };
 
 function memory(initial?: string): StorageLike & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -27,12 +32,12 @@ describe("appearance persistence", () => {
 
   it("round-trips a theme and a valid override", () => {
     const store = memory();
-    const a = selectTheme(MANIFESTS, "t5-kinetic");
-    const token = Object.keys(MANIFESTS["t5-kinetic"].controls ?? {}).find((t) => MANIFESTS["t5-kinetic"].controls![t].type === "color")!;
+    const a = selectTheme(TWO, OTHER.id);
+    const token = Object.keys(OTHER.controls ?? {}).find((t) => OTHER.controls![t].type === "color")!;
     a.variant.overrides[token] = "#123456";
     saveAppearance(store, a);
-    const back = loadAppearance(store, MANIFESTS);
-    expect(back.theme).toBe("t5-kinetic");
+    const back = loadAppearance(store, TWO);
+    expect(back.theme).toBe(OTHER.id);
     expect(back.variant.overrides[token]).toBe("#123456");
   });
 
@@ -45,10 +50,22 @@ describe("appearance persistence", () => {
   });
 
   it("keeps the theme but drops a variant that fails validation", () => {
-    const raw = JSON.stringify({ theme: "t2-artwork", variant: { theme: "t2-artwork", contract: 1, layout: "card", overrides: {}, hidden: [] } });
-    const a = parseAppearance(raw, MANIFESTS);
-    expect(a.theme).toBe("t2-artwork");
+    const raw = JSON.stringify({ theme: OTHER.id, variant: { theme: OTHER.id, contract: 1, layout: "card", overrides: {}, hidden: [] } });
+    const a = parseAppearance(raw, TWO);
+    expect(a.theme).toBe(OTHER.id);
     expect(a.variant.contract).not.toBe(1);
+  });
+
+  it("a theme saved before P1a retired it (T2–T5) opens the default theme as shipped, and is rewritten so", () => {
+    for (const theme of ["t2-artwork", "t3-pill", "t4-extreme", "t5-kinetic"]) {
+      const layout = theme === "t3-pill" ? "pill" : "card";
+      const store = memory(JSON.stringify({ theme, variant: { theme, contract: 12, layout, overrides: { "--mp-accent": "#123456" }, hidden: ["album"] } }));
+      const a = loadAppearance(store, MANIFESTS);
+      expect(a.theme, theme).toBe(DEFAULT_THEME);
+      expect(a.variant, theme).toEqual(selectTheme(MANIFESTS, DEFAULT_THEME).variant);
+      saveAppearance(store, a);
+      expect(JSON.parse(store.data.get(APPEARANCE_STORAGE_KEY)!).theme, theme).toBe(DEFAULT_THEME);
+    }
   });
 
   it("drops injected override values", () => {
@@ -59,7 +76,7 @@ describe("appearance persistence", () => {
   });
 
   it("switching theme clears the previous theme's overrides", () => {
-    expect(selectTheme(MANIFESTS, "t3-pill").variant.overrides).toEqual({});
+    expect(selectTheme(TWO, OTHER.id).variant.overrides).toEqual({});
     expect(selectTheme(MANIFESTS, "missing").theme).toBe(DEFAULT_THEME);
   });
 });
@@ -70,9 +87,9 @@ describe("companion setting", () => {
   });
 
   it("keeps old saved data valid: an appearance saved before the companion existed loads with it off", () => {
-    const old = JSON.stringify({ theme: "t5-kinetic", variant: selectTheme(MANIFESTS, "t5-kinetic").variant });
-    const a = parseAppearance(old, MANIFESTS);
-    expect(a.theme).toBe("t5-kinetic");
+    const old = JSON.stringify({ theme: OTHER.id, variant: selectTheme(TWO, OTHER.id).variant });
+    const a = parseAppearance(old, TWO);
+    expect(a.theme).toBe(OTHER.id);
     expect(a.companion).toEqual(defaultCompanion());
   });
 
@@ -86,23 +103,25 @@ describe("companion setting", () => {
     const skin = "bookworm";
     const palette = Object.keys(SKINS[skin].palettes).find((p) => p !== "default") ?? "default";
     const accessory = Object.keys(SKINS[skin].accessories!)[1];
-    const a = selectTheme(MANIFESTS, "t2-artwork", { on: true, skin, palette, accessory });
+    const a = selectTheme(TWO, OTHER.id, { on: true, skin, palette, accessory });
     saveAppearance(store, a);
     expect(loadAppearance(store, MANIFESTS).companion).toEqual({ on: true, skin, palette, accessory });
   });
 
   it("survives a theme switch, unlike the variant", () => {
     const on = { on: true, skin: "cassette", palette: "default", accessory: "scarf" };
-    expect(selectTheme(MANIFESTS, "t3-pill", on).companion).toEqual(on);
+    expect(selectTheme(TWO, OTHER.id, on).companion).toEqual(on);
   });
 
   it("survives a broken theme or variant", () => {
     const companion = { on: true, skin: "pilcrow", palette: "default", accessory: "bow" };
     expect(parseAppearance(JSON.stringify({ theme: "evil", companion }), MANIFESTS).companion).toEqual(companion);
-    const bad = { theme: "t5-kinetic", variant: { nonsense: 1 }, companion };
-    const a = parseAppearance(JSON.stringify(bad), MANIFESTS);
-    expect(a.theme).toBe("t5-kinetic");
+    const bad = { theme: OTHER.id, variant: { nonsense: 1 }, companion };
+    const a = parseAppearance(JSON.stringify(bad), TWO);
+    expect(a.theme).toBe(OTHER.id);
     expect(a.companion).toEqual(companion);
+    // A theme retired by P1a is a broken theme too: the companion comes through.
+    expect(parseAppearance(JSON.stringify({ ...bad, theme: "t5-kinetic" }), MANIFESTS)).toMatchObject({ theme: DEFAULT_THEME, companion });
   });
 
   it("falls back field by field on unknown skins, palettes, accessories and non-boolean on", () => {

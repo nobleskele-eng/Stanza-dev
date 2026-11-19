@@ -113,7 +113,7 @@ export interface Brain {
   still: boolean;
   /** When the music stopped (it falls asleep DROWSY_MS later); null while playing. */
   quietSince: number | null;
-  /** mulberry32 state (the generator in src/fx/beat.ts, unrolled so the brain stays plain data). */
+  /** mulberry32 state (the generator unrolled into `random` below, so the brain stays plain data). */
   rng: number;
   /** When the visible changes of the last minute happened, oldest first. */
   changes: readonly number[];

@@ -13,7 +13,7 @@
 }
 
 /* Default artwork radius (D10 relaxed 2026-09-22, docs/DECISIONS.md): guard.css no
-   longer force-locks this, so themes that set no radius of their own (T2/T3/T4)
+   longer force-locks this, so themes that set no radius of their own (T2–T4 before P1a)
    need a plain, low-specificity default to keep looking the same. A theme's own
    higher-specificity rule overrides this normally. */
 .mp-artwork {
@@ -47,7 +47,7 @@
 .mp-root[data-layout="strip"] .mp-empty,
 .mp-root[data-layout="strip"] .mp-error { grid-area: 1 / 1 / 2 / 3; min-width: 0; }
 
-/* --- pill layout (T3, minimal placeholder — full design work is Phase 4) --- */
+/* --- pill layout (minimal placeholder; T3 used it, and no bundled theme does since P1a) --- */
 .mp-root[data-layout="pill"] .mp-window {
   grid-template-columns: auto 1fr auto auto;
   grid-template-areas: "artwork meta controls badge";
@@ -58,7 +58,7 @@
 .mp-root[data-layout="pill"] .mp-controls { grid-area: controls; }
 .mp-root[data-layout="pill"] .mp-source-badge { grid-area: badge; }
 
-/* --- card layout (T2) --- */
+/* --- card layout (T2 used it as is; T1 replaces its arrangement) --- */
 .mp-root[data-layout="card"] .mp-window {
   grid-template-columns: 1fr;
   grid-template-areas:

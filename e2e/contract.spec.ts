@@ -15,8 +15,8 @@ interface ThemeJson {
   window: { width: number; height: number };
 }
 
-// Every theme built so far, each styling exactly one layout (docs/PLAN.md §4 theme roster).
-const THEMES = ["t1-default", "t2-artwork", "t3-pill", "t4-extreme", "t5-kinetic"].map((id) => ({
+// The bundled themes, each styling exactly one layout: T1 only since P1a (PLAN.md D20).
+const THEMES = ["t1-default"].map((id) => ({
   id,
   json: JSON.parse(readFileSync(`themes/${id}/theme.json`, "utf8")) as ThemeJson,
 }));
@@ -40,13 +40,8 @@ const documentedRootAttrs = bulletTokens("Root", /^- `(data-[a-z-]+)`/);
 const url = (fixture: string, layout = "card", theme = "t1-default") =>
   `/?fixture=${encodeURIComponent(fixture)}&layout=${layout}&theme=${theme}`;
 
-// Every opt-in effect on at once (v4), so the doc-vs-DOM checks below see the effect parts/attributes too.
-const FX_ALL = "&fx=shapes,waveform,flow,morph,debris,title:ripple,artist:typewriter";
-// Implementation-detail classes the doc names as "not themable API" (see the `.mp-shape` bullet).
-const INTERNAL_CLASSES = new Set(["mp-shape-a", "mp-shape-b", "mp-shape-c", "mp-shape-d", "mp-shape-ring"]);
-
-async function open(page: Page, fixture: string, layout = "card", theme = "t1-default", fx = "") {
-  await page.goto(url(fixture, layout, theme) + fx);
+async function open(page: Page, fixture: string, layout = "card", theme = "t1-default") {
+  await page.goto(url(fixture, layout, theme));
   await expect(page.getByTestId("matrix-cell")).toBeVisible();
 }
 
@@ -66,13 +61,6 @@ test("Parts list == every mp-* class the player renders across the fixture matri
     );
     classes.forEach((c) => rendered.add(c));
   }
-  await open(page, "typical / all caps", "card", "t1-default", FX_ALL);
-  (
-    await page.evaluate(() =>
-      [...document.querySelectorAll(".mp-root, .mp-root *")].flatMap((e) => [...e.classList].filter((c) => c.startsWith("mp-"))),
-    )
-  ).forEach((c) => rendered.add(c));
-  INTERNAL_CLASSES.forEach((c) => rendered.delete(c));
   expect([...rendered].sort()).toEqual([...documentedParts].sort());
 });
 
@@ -86,8 +74,6 @@ test("Root attribute list == every data-* attribute the player sets (incl. data-
   }
   expect(rendered.has("data-hover"), "data-hover is absent until the pointer is over the player").toBe(false);
 
-  await open(page, "typical / all caps", "card", "t1-default", FX_ALL);
-  (await collect()).forEach((a) => rendered.add(a)); // data-fx-* only exist with effects on
   await open(page, "typical / all caps");
   await page.locator(".mp-window").hover();
   await expect(page.locator(".mp-root")).toHaveAttribute("data-hover", "true"); // wait for the re-render
@@ -182,14 +168,11 @@ for (const { id, json } of THEMES) {
 test("guard: opacity/transform/mask/mix-blend-mode still locked; crop/filter/animation are now theme-authorable (D10 relaxed 2026-09-22)", async ({
   page,
 }) => {
-  // Explicitly T2, not the default theme (T1 now, since its own "Ring + Depth"
-  // redesign puts high-specificity clip-path/animation rules directly on
-  // .mp-artwork — those would beat this test's plain, low-specificity hostile
-  // selector on ordinary cascade grounds alone, unrelated to whether guard.css
-  // is actually still enforcing anything). T2 declares none of the
-  // now-authorable properties on .mp-artwork itself, so the hostile
-  // stylesheet's low-specificity rule is the only thing competing with guard.
-  await open(page, "very light artwork", "card", "t2-artwork");
+  // T1 puts its own clip-path and animation on .mp-artwork, but in a layer (M3 L1): the hostile sheet below is
+  // unlayered, and unlayered CSS outranks every layer for ordinary declarations whatever the specificity, so only the
+  // guard (`!important`, first layer) stands between it and the locked properties. (Until P1a this ran on T2, which
+  // sets none of them, a choice made before the layers existed.)
+  await open(page, "very light artwork");
   await page.addStyleTag({
     content: `
       .mp-artwork { opacity: .2; transform: rotate(9deg); clip-path: circle(30%); mask: linear-gradient(#000, transparent);
@@ -219,8 +202,7 @@ test("guard: opacity/transform/mask/mix-blend-mode still locked; crop/filter/ani
 const LOCKED_ATTACK = `
   .mp-artwork { opacity: .2 !important; transform: rotate(9deg) !important; mask: linear-gradient(#000, transparent) !important;
                 mix-blend-mode: multiply !important; }
-  .mp-source-badge { display: none !important; visibility: hidden !important; opacity: 0 !important; }
-  .mp-shapes, .mp-flow, .mp-debris { pointer-events: auto !important; }`;
+  .mp-source-badge { display: none !important; visibility: hidden !important; opacity: 0 !important; }`;
 for (const [from, wrap] of [
   ["a theme", (css: string) => `@layer theme { ${css} }`],
   ["a user snippet", (css: string) => `@layer user { ${css} }`],
@@ -228,7 +210,7 @@ for (const [from, wrap] of [
   ["a layer the app doesn't know", (css: string) => `@layer sneaky { ${css} }`],
 ] as const) {
   test(`guard: !important from ${from} can't undo a lock (M3 L1)`, async ({ page }) => {
-    await open(page, "very light artwork", "card", "t2-artwork", "&fx=shapes,flow,debris");
+    await open(page, "very light artwork");
     await page.addStyleTag({ content: wrap(LOCKED_ATTACK) });
     const s = await page.evaluate(() => {
       const art = getComputedStyle(document.querySelector("img.mp-artwork")!);
@@ -236,19 +218,17 @@ for (const [from, wrap] of [
       return {
         art: { opacity: art.opacity, transform: art.transform, mask: art.mask, blend: art.mixBlendMode },
         badge: { display: badge.display, visibility: badge.visibility, opacity: badge.opacity },
-        decor: [".mp-shapes", ".mp-flow", ".mp-debris"].map((sel) => getComputedStyle(document.querySelector(sel)!).pointerEvents),
       };
     });
     expect(s).toEqual({
       art: { opacity: "1", transform: "none", mask: "none", blend: "normal" },
       badge: { display: "block", visibility: "visible", opacity: "1" },
-      decor: ["none", "none", "none"],
     });
   });
 }
 
 test("layers: user beats theme beats base for ordinary declarations, whatever the specificity (M3 L1)", async ({ page }) => {
-  await open(page, "typical / all caps", "card", "t2-artwork");
+  await open(page, "typical / all caps");
   const color = () => page.locator(".mp-title").evaluate((e) => getComputedStyle(e).color);
   const theme = await color();
   // A base rule far more specific than the theme's own loses to it: the layer order decides, not specificity.
@@ -298,14 +278,13 @@ test("data-hide-<part> hides the part in every theme, whatever display the theme
 const CONTROL_SELECTORS = [".mp-btn-prev", ".mp-btn-play", ".mp-btn-next", ".mp-btn-lyrics", ".mp-volume-wrap", ".mp-link-out"];
 
 test("D10: interactive controls never overlap the artwork's bounding box", async ({ page }) => {
-  // 4 themes × ~19 fixtures × a full page.goto() each is comfortably over the
-  // default 30s budget in WebKit (page loads are slower there — same lesson as
-  // T1/T2/T3/T4's window-fit tests). test.slow() triples it.
+  // Every fixture × a full page.goto() each was comfortably over the default 30s budget in WebKit with five themes
+  // (page loads are slower there); test.slow() triples it.
   test.slow();
   for (const { id, json } of THEMES) {
     for (const name of Object.keys(fixtures)) {
       await open(page, name, json.layout, id);
-      await page.locator(".mp-window").hover(); // reveal hover-only controls (T3)
+      await page.locator(".mp-window").hover(); // reveal hover-only controls (a theme may have them; T3 did)
       // page.evaluate + getBoundingClientRect, not locator.boundingBox() — the latter
       // waits for actionability/stability and hung indefinitely in WebKit here.
       const overlaps = await page.evaluate((selectors) => {
