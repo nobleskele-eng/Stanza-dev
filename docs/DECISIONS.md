@@ -4656,3 +4656,95 @@ one of the skin layers (PLAN.md §4b), so nothing structural changes.
 - **P1 is done.** The ground is clear: one player, T1 as its temporary face, the pet on it, and a short parts list.
 - **Next:** P2, the two spikes (P2a loudness needs your OK to have Spotify playing, and your answer on reading its
   loudness at all, §10 #12), or P3's design round (it waits for your 3–5 references, §10 #11).
+
+## 2026-11-19 — P2b spike: what one visible change costs, by window size (branch `spike/p2b-change-cost`)
+
+The script stays on its branch (`scripts/spikes/p2b-change-cost.mjs`, commit `ad3af5d`, not merged), per the spike
+rule. It changes no app code: it drives the release exe.
+- **Method** (the P1c release exe, WebView2 Edg/157.0.4341.60, your 100% display, Spotify not running):
+  - The pet on (the pilcrow), asleep on the top, nothing else moving. Each window is 15 s, and in it the pet is either
+    still or changed by a page timer at a fixed rate:
+    - a **frame swap**: the two frames of its sleep loop, the real "z" change, so only its paths' `d` changes;
+    - a **step**: one art pixel over and back, through its inline transform.
+  - Six configurations. T1 as shipped at 404 × 664 (C0's control). Five flat stand-in cards (no shadow, gradient or
+    radius: the home's language, PLAN.md §0) whose windows, the pet's margin included, are 404 × 664, 404 × 344,
+    344 × 224, 312 × 150 (T3's window, C0's other control) and 264 × 120: 8.5× in area. The window was sized over
+    Tauri's IPC, the card by an adopted stylesheet.
+  - Round-robin over the configurations, still and changing in turn, four rounds; then a rate check and steps.
+  - **CPU:** exact cycle counts (`QueryProcessCycleTime`) of `stanza.exe` and its six WebView2 processes, turned into
+    ms by the cycle counter's rate, measured at the start (3.68 GHz; a busy loop read 201.8 ms by cycles against 203.1
+    by the tick clock). Not `TotalProcessorTime`, which moves in 15.6 ms ticks: every CPU run in this file so far came
+    in multiples of 15.6, and C0 read 5 such windows per number.
+  - **Per change:** each changing window minus the nearest still window of the same configuration, divided by its
+    changes.
+  - **Every window checked:** the pet held still before it, made no change of its own during it (a MutationObserver
+    on its layer), no window drag, the same status. **All 83 windows were valid** (64 in the main run, then 12 and 7).
+  - **A frame swap is visible:** a capture of the pet's box with the other frame differed from one before, and one
+    after putting the frame back matched it.
+- **Results,** ms of CPU per change, app + WebView2 (median of 4 pairs, range):
+
+  | Window | Card | Frame swap |
+  |---|---|---|
+  | 404 × 664 | T1 as shipped | 2.25 (2.23–2.40) |
+  | 404 × 664 | flat | 2.31 (2.25–2.58) |
+  | 404 × 344 | flat | 2.25 (2.05–2.48) |
+  | 344 × 224 | flat | 2.37 (2.26–2.44) |
+  | 312 × 150 | flat | 2.29 (2.23–2.34) |
+  | 264 × 120 | flat | 2.21 (1.79–2.43) |
+
+  - **Rate** (344 × 224, 2 pairs each): 2.59 ms a change at 1 a second, 2.37 at 4, 2.06 at 10. A little dearer when
+    sparse; the brain's budget (1.5 a second) sits near the 1-a-second figure.
+  - **Steps:** 5.28 ms at 404 × 664, 5.42 at 344 × 224, 5.33 at 264 × 120 (2 pairs each): flat in size too, and 2.3×
+    a frame swap.
+  - **Where it goes:** a frame swap is the GPU process (~1.25 ms) and the renderer (~1.0 ms, ~0.4 of it on its main
+    thread); `stanza.exe` and the browser process add nothing. A step adds ~0.8 ms in the renderer, 1.3–1.9 ms in the
+    browser process, ~0.4 ms in `stanza.exe` and ~0.3 ms in a utility process.
+  - **Still:** 36–72 ms per 10 s (median 41) at every size, ~0.4% of a core: the app idle, the pet asleep.
+  - **The desktop compositor** (`dwm.exe`, read from its performance counter, since it allows nothing else): not
+    measurable here. That counter moves in 15.6 ms ticks and the rest of the desktop dominates it: the per-change
+    medians scatter from −2 to +2 ms.
+- **Learnings:**
+  1. **The window's size doesn't set the cost of a change**, from 264 × 120 to 404 × 664: a frame swap ~2.3 ms and a
+     step ~5.3 ms everywhere. Nor does T1's look (its shadows, gradient ring and Collage).
+     - C0's size dependence (5.9 ms against 3.1) doesn't reproduce. C0 had 5 tick-quantized windows per number, and
+       its own repeat of the T1 case in another session gave 3.5 ms. Its change was probably a move: its legs were a
+       strip of frames slid by a transform, the kind that costs 5.3 ms here.
+     - **So D22's reason for a compact home doesn't hold:** as far as CPU goes, the home can be the size its design
+       wants. Whether it's compact is now the design round's call (PLAN.md §4c updated).
+  2. **The kind of change sets the cost:** a move costs 2.3× a frame swap. Two guesses at why, both ruled out:
+     - **The pet's input regions:** relaxing its `touch-action` gave 5.69 ms, and adding `pointer-events: none` with
+       no grab cursor gave 5.69, against 5.41 as shipped (2 pairs each).
+     - **Accessibility:** launched with `--disable-renderer-accessibility` (the browser process carried it), steps
+       cost 4.99 ms and frame swaps 1.94, the same gap.
+     - Per the two-strike rule I stopped there; the cause is open. Leads, if walks ever need to be cheaper: a
+       composited layer for the pet (`will-change: transform`), or moving it by an SVG attribute instead of its
+       box's transform.
+  3. **The budget, re-derived** (1% of a core = 10 ms of CPU a second, PLAN.md §4b):
+     - frame swaps alone: 10 / 2.6 ≈ 3.8 a second, ~230 a minute;
+     - steps alone: 10 / 5.4 ≈ 1.9 a second, ~110 a minute;
+     - today's cap, 90 changes a minute, is 0.4–0.8% of a core whatever the mix, at any window size;
+     - **the dance** (§4d): a pose change per beat at 120 BPM, in place, is 120 frame swaps a minute,
+       120 × 2.6 ms ≈ 0.5% of a core. It fits under 1% with room to spare, but not under a cap of 90 that counts
+       every change alike;
+     - **so for B2:** keep the budget in milliseconds, not changes: about 600 ms a minute, a frame swap counting
+       ~2.6 ms and a step ~5.4 ms. That allows a 120-BPM dance with room for ~50 steps a minute beside it, and holds
+       a walk-heavy minute near ~110 changes. A walk's step also swaps a frame, in one commit; that case wasn't
+       measured, so it should count at least as a step until B2 measures it.
+     - No code changes here: it's a spike. B2 builds the weighted budget, with its own real-exe CPU check while music
+       plays. The brain's comment still cites C0's "~3–6 ms"; B2 updates it with the budget.
+- **Not measured:**
+  - The brain's and React's own work per change. These changes came from a page timer, as in C0. The renderer's main
+    thread spent ~0.4 ms per frame swap; React's reconciling and the brain's planning come on top.
+  - Music playing (the position tick, the volume poll), or several changes in one commit.
+  - 125% and 150% scaling: your displays are 100%, and more device pixels to raster could cost more.
+  - The desktop compositor's share (above).
+- **Surprises:**
+  - After a reload the pet plays its sleep loop three times (a "z" every 4 s) before it holds still. The dry run's
+    first windows caught it, so the script waits 30 s first.
+  - `dwm.exe` refuses `OpenProcess` even for reading its cycle count; only its performance counter is readable.
+- **Housekeeping (real exe):** your Stanza wasn't running; Spotify wasn't running, and nothing of yours was touched.
+  Stanza's storage folder and window-state file were backed up as files before the first launch and put back byte
+  for byte after each of the three runs (SHA-256 checked), so your own next launch still does the carry-over of your
+  saved pet. The window-state file never changed. Stanza is closed.
+- **Next:** P2a, the loudness spike: it needs your OK to have Spotify playing, and your answer on reading its
+  loudness at all (§10 #12). Or P3's design round, which waits for your 3–5 references (§10 #11).
