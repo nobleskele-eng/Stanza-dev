@@ -4749,3 +4749,129 @@ numbers below are there too (`scripts/spikes/p2b-results/`, commit `a686e82`).
   saved pet. The window-state file never changed. Stanza is closed.
 - **Next:** P2a, the loudness spike: it needs your OK to have Spotify playing, and your answer on reading its
   loudness at all (§10 #12). Or P3's design round, which waits for your 3–5 references (§10 #11).
+
+## 2026-11-20 — P2a spike, part 1: the session peak meter, without your music (branch `spike/p2a-loudness`)
+
+The probe, its analysis script and the raw results stay on the branch (commit `315751a`, not merged), per the spike
+rule: `scripts/spikes/p2a-meter/` (Rust), `scripts/spikes/p2a-analyze.mjs`, `scripts/spikes/p2a-results/`.
+- **Why a part 1:** Spotify was closed when the slice started, and the part with your music needs your OK
+  (PLAN.md §5) and your answer on reading its loudness at all (§10 #12). This part answers what can be answered
+  without it: the sources, and a probe that plays its own inaudible signal.
+- **The sources, read at last** (PLAN.md §11 listed them as unread):
+  - **Microsoft's reference** (peak meters, `IAudioMeterInformation`, `GetPeakValue`, `GetChannelsPeakValues`;
+    Windows Vista and later) documents the meter for an endpoint device only (`IMMDevice::Activate`). For an output
+    device it reads "before the stream is attenuated by the endpoint volume controls". `GetPeakValue` returns "the
+    peak value recorded during the previous device period". The meter is in software when the device has none. A
+    software meter in exclusive mode reads 0.0. Nothing about sessions, a session's volume or mute.
+  - **Stack Overflow 14313692** (Roman Ryltsov's answer, 2013): query `IAudioMeterInformation` from the
+    `IAudioSessionControl` you already hold. His comment that you are "not even guaranteed" to be given peak meters
+    is the warning PLAN.md cited. In the same thread he reports they were still returned, with a zero hardware
+    mask, on a machine whose volume mixer showed none.
+  - **Matthew van Eerde's posts** (moved to matthewvaneerde.wordpress.com): the same QueryInterface in pseudocode,
+    and "skip the session unless the state is active". Nothing on support, volume or timing.
+  - So per-session meters are documented by the community, not by Microsoft. The probe checked what they do here.
+- **The probe** (`p2a-meter`): the app's `windows` crate (0.61.3) plus the one feature B2 would add
+  (`Win32_Media_Audio_Endpoints`). It finds sessions as `volume.rs` does: every active output device's session list,
+  matched by process. Modes:
+  - `devices`, `selftest`, `cost` and `otherdevice`, which never touch Spotify;
+  - `spotify`, which reads its sessions' meters, volume and mute;
+  - `spotify-volume`, which reads its level only;
+  - `spotify-set-level`, used once, with your OK (below).
+- **The test signal:**
+  - its level: −100 dBFS (1e-5), below a 16-bit device's last bit;
+  - its carrier: 19 kHz, above adult hearing;
+  - its format: stereo float at the device's own 48 kHz, so nothing resamples it;
+  - played through the probe's own session on your default device.
+- **Your PC:** 7 active output devices, all 48 kHz stereo float. None of the meters here is in hardware.
+- **Results:**
+  1. **The per-session meter works through the app's crate.** `cast::<IAudioMeterInformation>()` on a session
+     control from the device's list succeeds: 2 channels, hardware mask 0. The session was in the list 8 ms after
+     the stream started.
+  2. **It reads before the session's volume and mute.** A steady tone read exactly 1.000 × its level at session
+     volume 1, 0.5, 0.25 and 0, and muted (119–170 reads each).
+     - Stanza's slider sets Spotify's session volume, so the meter ignores the slider, and a mute in the mixer too.
+       The accidental read of your Spotify (below) agrees: peaks near 0.5 while its level was 3%.
+     - Not tested: the master volume. It's yours to set, and Microsoft documents the endpoint meter as reading
+       before it.
+     - **For B2:** muted or at 0, Spotify is silent to you but not to the meter. The pet would dance to music you
+       can't hear, which breaks "nothing pretends" (PLAN.md §0). B2 must treat a muted or zero-volume session, and
+       a muted device, as silence. In return, the pulse doesn't fade when you turn it down.
+  3. **Silence reads exactly 0**: while the stream runs, from the first read after it stops, and after it's released.
+  4. **One read is the loudest moment of about the last 100 ms, not of one device period** (Microsoft's page says
+     the previous device period, 10 ms here):
+     - 2 ms bursts every 100 ms read 0.96 × their level on every read, at 10 ms and at 37 ms intervals (391 reads,
+       not one gap);
+     - after a beat, the reading holds its peak ~90 ms, then follows the decay ~80–90 ms late;
+     - when a tone stopped, the meter kept reading it ~75 ms after the device played its end, then read 0.
+     - **The attack is immediate:** a beat shows on the first read after it starts. The meter sees it 7 ms (120 BPM;
+       p10–p90: 9.8–6.7 ms) to 11 ms (93 BPM) before the device plays it, because it measures the mix as Windows
+       processes it, ahead of the speakers.
+     - So 20–25 reads a second miss no peak (each lasts ~100 ms), an onset is as precise as the read interval, and
+       dips between notes closer than ~100 ms don't show.
+  5. **A known pulse is found.** 12 s at 120 BPM and 12 s at 93 BPM, each beat a 5 ms attack and an 80 ms decay
+     over a 20% bed:
+     - every beat's onset was seen (23 of 23, 18 of 18);
+     - the tempo, from the autocorrelation of the onsets, came within 0.7 BPM in 9 of 10 cases (100, 50, 33, 25 and
+       20 reads a second, both tempos);
+     - the tenth, 120 BPM at 25 reads a second, came out as 60 (half tempo).
+     - **Diagnosis** (two tries, then stopped): at 25 Hz, a 120 BPM beat is 12.45 reads, halfway between two whole
+       lags, while two beats are almost exactly 25. A tracker that works on the onsets' own timestamps avoids this.
+       That's B2's.
+     - Synthetic beats prove the chain, not real music. Real tracks are part 2.
+  6. **Another output device:** with the tone on one of your non-default devices, the all-devices walk found the
+     session there, and its meter read exactly the tone's level.
+  7. **What a read costs.** Each read is a call into the audio engine's process (`audiodg.exe`). In a tight loop it
+     took 42 µs of wall time against 5.6 µs on the calling thread.
+     - **In a realistic loop** (six rounds of 5 s windows in rotating order: no reads, 30 a second, 100 a second;
+       medians), a read costs 24–26 µs on the reading thread, its wake-up included, and ~36 µs in `audiodg`:
+
+       | Reads a second | Reading thread | `audiodg`, extra | Total |
+       |---|---|---|---|
+       | 30 | 0.78 ms/s | +1.09 ms/s | ~1.9 ms/s, 0.19% of a core |
+       | 100 | 2.34 ms/s | +3.56 ms/s | ~5.9 ms/s, 0.6% of a core |
+
+     - Not counted: the audio service's own process, which refused to let the probe read its cycle count, in case it
+       takes a share.
+     - **Against the pet's budget** (~10 ms a second, PLAN.md §4d): listening at 25 reads a second is ~1.5 ms/s,
+       about 15% of it. So B2 reads only while Spotify plays and the pet is on, at ~20–25 a second.
+     - For reference, `volume.rs`'s session scan (every 5 s) costs 3.4 ms on the calling thread.
+  8. **Sessions after the music stops:** once released, the probe's own session stayed listed as inactive
+     (state 0). Spotify's went from active to inactive to expired (state 2) within 0.5 s. B2 takes the active (or
+     the loudest) of Spotify's sessions, which can be one per device it has played on.
+- **The five questions (PLAN.md §4d), where they stand:**
+  1. *Does it work for Spotify?* The per-session meter works (tested on the probe's session), and a read of
+     Spotify's own session returned live values, by accident. Real tracks: part 2.
+  2. *Does it follow real tracks?* Part 2.
+  3. *Is it independent of Stanza's slider?* **Yes, and of mute too.** So B2 gates it.
+  4. *Another output device?* **Works.** The walk `volume.rs` already does finds the session there. A switch of
+     device while Spotify plays: part 2, only if you switch. I won't change your default device.
+  5. *What does it cost?* **~60 µs a read in all; ~1.5 ms/s at 25 reads a second.**
+- **What I touched of yours, and an accident:**
+  - **The "no Spotify" check read your Spotify.** Spotify was closed when the slice started. The check that the
+    probe handles having no session ran at 4:41 pm, seconds after you opened Spotify. It read the level for ~2.2 s:
+    no titles, no audio, peaks up to 0.52. Then the session went inactive, then expired. It was read only, and
+    those numbers aren't used as results beyond the one in 2.
+  - **Your Spotify was at 3%:** its own per-app level, the Spotify slider in the Windows mixer, the one Stanza's
+    slider moves. It wasn't muted; the master was at 56%.
+    - It already read 3% on the probe's first read, and nothing in this slice set Spotify's level before you asked.
+      Where it came from is unknown: nothing in this file's logs sets it. Stanza's slider, the Windows mixer, or
+      Windows remembering an old level could have.
+    - You said it was "egregiously low" and picked 100%. Set with `spotify-set-level 1.0`, the call `volume.rs`
+      makes; read back as 1.0.
+  - The test signal played on your default device, and once on another, for about 2.5 minutes in all, inaudible.
+    The probe's own session was left at full volume, unmuted (read back). Windows may now remember a volume for
+    `p2a-meter.exe`: 100%.
+  - Stanza wasn't launched.
+- **Checks run:**
+  - For the probe: `cargo build --release`, `cargo clippy` (0 warnings) and `cargo fmt --check`.
+  - Its `devices`, `selftest`, `otherdevice`, `cost`, `spotify`, `spotify-volume` and `spotify-set-level` modes.
+  - `node scripts/spikes/p2a-analyze.mjs` on the self-test.
+  - The app's own tests weren't run: no app code, test, or doc that code reads changed.
+- **Surprises:**
+  - Microsoft's page and the session meter disagree on what one read covers (one device period against ~100 ms),
+    in result 4.
+  - The meter ignores mute (result 2), which nothing I read mentions.
+  - 7 active output devices. `volume.rs` walks all of them every 5 s, so each scan touches seven session lists.
+- **Next:** P2a part 2, with your music: the `spotify` mode while you play a handful of tracks (it only reads),
+  with the playback status and position added, scored as numbers, never titles. It needs your OK, and your answer
+  on reading Spotify's loudness at all (PLAN.md §10 #12).

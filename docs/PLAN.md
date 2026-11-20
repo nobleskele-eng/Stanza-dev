@@ -6,7 +6,7 @@
 Version 3 · 2026-11-16 · Status: **pets first** (D20–D25; your call, 2026-11-16: "ditch themes").
 - **Built and staying:** real Spotify music on Windows (M1); the pet, with three species, five palettes each and four accessories, travelling the card's outline, clickable, picked up and dropped (M2); the window (frameless, transparent, click-through); the settings window's shell (M3 L4a).
 - **Retired (P1, 2026-11-18/19):** the theme system. The effects layer and themes T2–T5 went in P1a; user themes, live reload, variants and the theme picker in P1b; the theme contract, the `theme` and `user` cascade layers and the unused layouts in P1c, with `docs/HOME.md`, the player's parts list, in the contract's place. T1 stays as a temporary face until the home (P3). The last commit with all of it is tagged `themes-final`.
-- **Next:** the home (§4c, P3; its design round waits for your references) and the loudness spike (P2a, needs your OK), then what the pet does with your music (§4d). P2b, what a change costs, is done (2026-11-19).
+- **Next:** the home (§4c, P3; its design round waits for your references) and the rest of the loudness spike (P2a part 2, with your music: needs your OK), then what the pet does with your music (§4d). P2b, what a change costs, is done (2026-11-19), and so is the part of P2a that needs no music (2026-11-20).
 
 Version 2 (2026-10-17, "real music, then a companion") and version 1 (2026-09-11) are in git history.
 
@@ -424,9 +424,16 @@ Today the pet's only link to the music is awake while it plays, asleep when it d
 
 ### It hears the music (B2; spike P2a first)
 - **Source:** the peak meter of Spotify's own audio session. `src-tauri/src/spotify/volume.rs` already finds those sessions for the volume slider, and the same session object can be asked for `IAudioMeterInformation` (the `windows` crate version in use has it, behind the feature `Win32_Media_Audio_Endpoints`). It gives a level between 0 and 1, read a few dozen times a second in Rust. It is not audio: nothing is captured, recorded or stored.
-- **Unverified.** Microsoft's reference documents this meter for an output device. Reading it per app is described by community sources and an MSDN blog post (§11), and a commenter there warns it isn't guaranteed. **P2a decides:** does it work for Spotify, does it follow real tracks, is it independent of Stanza's own volume slider, what happens on another output device, what does it cost.
+- **Half verified (P2a part 1, 2026-11-20; DECISIONS.md).** Microsoft documents this meter for an output device only. Reading it per app is documented by the community (§11), and nobody guarantees it.
+  - On this PC, through the app's own crate, the per-session meter works on any output device.
+  - It reads before the session's volume and mute.
+  - One read is the loudest moment of about the last 100 ms. The attack is immediate: the meter sees a beat ~7–11 ms before the speakers play it.
+  - A known 120 or 93 BPM pulse is found in it.
+  - A read costs ~60 µs.
+  - **Part 2 decides, with your music:** does it follow real tracks, and is there a pulse in them.
 - **Use:** a slow loudness level (quiet, medium, loud, with hysteresis) sets how lively the pet is. A pulse, if P2a finds one reliable enough, times its dance frames. **Fallback** if the pulse is too coarse: liveliness from loudness alone, which is still real.
-- **Budget:** one pose change per beat at 120 BPM is 120 changes a minute, over today's cap of 90, which was sized on T1's cost per change. **P2b (2026-11-19) re-derived it:** a frame swap costs ~2.6 ms and a step ~5.4 ms at any window size, so the budget becomes milliseconds, not changes: ~600 ms a minute (1% of a core), each change counting what its kind costs. A 120-BPM dance in place is 120 frame swaps, ~0.5% of a core, with room for ~50 steps a minute beside it. B2 builds the weighted budget and measures it with music playing. The dance halves its rate before it breaks it.
+- **Muted or at zero, Spotify is silent to you but not to the meter** (P2a). So the pet treats a muted or zero-volume session, or a muted device, as silence. Otherwise it would dance to music you can't hear.
+- **Budget:** one pose change per beat at 120 BPM is 120 changes a minute, over today's cap of 90, which was sized on T1's cost per change. **P2b (2026-11-19) re-derived it:** a frame swap costs ~2.6 ms and a step ~5.4 ms at any window size, so the budget becomes milliseconds, not changes: ~600 ms a minute (1% of a core), each change counting what its kind costs. A 120-BPM dance in place is 120 frame swaps, ~0.5% of a core, with room for ~50 steps a minute beside it. B2 builds the weighted budget and measures it with music playing. The dance halves its rate before it breaks it. Listening has its own cost (P2a): ~60 µs a read, ~1.5 ms a second at 25 reads a second. So the meter is read only while Spotify plays and the pet is on.
 - **Claims:** once this lands, saying the pet reacts to the music is true, where D16 forbade it. Only for what it does: loudness and pulse, not pitch or genre.
 
 ### It uses the player (B3; needs the home, P3)
@@ -515,6 +522,10 @@ Remove what D20 and D21 retire, in three slices that each leave `main` working. 
 On throwaway branches; the learnings go to DECISIONS.md, not the code (§8).
 - **P2a Loudness.** Read Spotify's session peak meter from the volume thread and log it against real tracks. The questions are in §4d. It only reads, and it needs your OK to have Spotify playing.
   **Gate:** silent when paused; follows loud and quiet passages; the five questions answered in writing; a first attempt at a pulse scored on a handful of your tracks, logged as numbers, not titles.
+  - **Part 1 done 2026-11-20** (DECISIONS.md; probe on `spike/p2a-loudness`). It needed no music: a standalone probe walked the sessions as `volume.rs` does and played its own inaudible signal.
+    - Three of the five questions answered: the session's volume and mute are ignored; another device works; a read costs ~60 µs.
+    - A known pulse found.
+  - **Part 2, with your music:** the other two questions, and a pulse scored on real tracks. B2 puts the reading in the app.
 - **P2b The cost of a change in a small window.** C0's method, at a few candidate window sizes. **Done 2026-11-19** (DECISIONS.md; script on `spike/p2b-change-cost`): ~2.3 ms per frame swap and ~5.3 ms per step at all five sizes, so the budget is re-derived by the kind of change (§4d), not by the home's size (§4c).
   **Gate:** ms per visible change at each size, and the change budget re-derived from it.
 - P2 can run before, during or after P3's design round.
@@ -571,7 +582,7 @@ Likelihoods are qualitative — there's no reliable base rate for any of these.
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
 | The home still looks generated | Med | High (it is the reason for the pivot) | Your references first; the grid and a small palette as constraints; three directions; your pick; never a first draft; another round or your sketch if all three miss |
-| The session peak meter doesn't work for Spotify, or is too coarse to find a pulse | Unknown → P2a | High for "it hears the music" | Fallback: liveliness from loudness alone. A heavier option only if you want it: capturing Spotify's output, as its own spike |
+| The session peak meter doesn't work for Spotify, or is too coarse to find a pulse | Lower after P2a part 1 (it works per session and a synthetic pulse is found in it); real tracks are part 2 | High for "it hears the music" | Fallback: liveliness from loudness alone. A heavier option only if you want it: capturing Spotify's output, as its own spike |
 | Art multiplies: every new animation × three species × four accessories | Certain | Med | One species first, reviewed, then the others; movement from offsets before new frames |
 | A livelier pet costs CPU on an always-on-top window | **Measured (P2b):** ~2.3 ms per frame swap, ~5.3 ms per step, at any window size; any running CSS animation ~2% of a core by itself (C0) | Med | JS-timer frames (no CSS animations); a budget in milliseconds, weighted by the kind of change (P2b), enforced by the brain; still when paused; the dance halves before it breaks the budget |
 | Removing ~8,500 lines breaks something that stays | Med | Med | Three slices; the full suites and the real exe after each; `themes-final` to go back to |
@@ -678,8 +689,8 @@ The project rules live in `CLAUDE.md` at the repo root. (v1 of this plan carried
 - VPet — store.steampowered.com/app/1920960/VPet_Simulator/
 - Pixelorama (MIT) — github.com/orama-interactive/pixelorama; Piskel — best-of-web.builder.io/library/piskelapp/piskel
 
-**Loudness (2026-11-16).** Found by a web search; none of these pages has been read yet. P2a reads them before relying on anything.
+**Loudness (2026-11-16).** Found by a web search, and read in P2a part 1 (2026-11-20). What each one says is in DECISIONS.md.
 - Peak meters (Core Audio) — learn.microsoft.com/windows/win32/coreaudio/peak-meters
 - `IAudioMeterInformation` (endpointvolume.h), documented for an endpoint device — msdn.microsoft.com/en-us/library/vs/alm/dd368227
-- Per-app meters, community-documented: Matthew van Eerde, "Getting peak meters and volume settings for all apps and audio devices on the system" — blogs.msdn.microsoft.com/matthew_van_eerde/2013/09/26/getting-peak-meters-and-volume-settings-for-all-apps-and-audio-devices-on-the-system; Stack Overflow question 14313692, "Peak meters for individual programs on Windows 7"
+- Per-app meters, community-documented: Matthew van Eerde, "Getting peak meters and volume settings for all apps and audio devices on the system" — blogs.msdn.microsoft.com/matthew_van_eerde/2013/09/26/getting-peak-meters-and-volume-settings-for-all-apps-and-audio-devices-on-the-system (moved to matthewvaneerde.wordpress.com/2013/09/26/getting-peak-meters-and-volume-settings-for-all-apps-and-audio-devices-on-the-system/, with its companion post of 2013-08-09, "More on IAudioSessionControl and IAudioSessionControl2"); Stack Overflow question 14313692, "Peak meters for individual programs on Windows 7"
 - `windows` crate binding — microsoft.github.io/windows-docs-rs/doc/windows/Win32/Media/Audio/Endpoints/struct.IAudioMeterInformation.html
