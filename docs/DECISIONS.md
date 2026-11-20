@@ -4660,7 +4660,8 @@ one of the skin layers (PLAN.md §4b), so nothing structural changes.
 ## 2026-11-19 — P2b spike: what one visible change costs, by window size (branch `spike/p2b-change-cost`)
 
 The script stays on its branch (`scripts/spikes/p2b-change-cost.mjs`, commit `ad3af5d`, not merged), per the spike
-rule. It changes no app code: it drives the release exe.
+rule. It changes no app code: it drives the release exe. The raw results and the analysis that turns them into the
+numbers below are there too (`scripts/spikes/p2b-results/`, commit `a686e82`).
 - **Method** (the P1c release exe, WebView2 Edg/157.0.4341.60, your 100% display, Spotify not running):
   - The pet on (the pilcrow), asleep on the top, nothing else moving. Each window is 15 s, and in it the pet is either
     still or changed by a page timer at a fixed rate:
