@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 // Phase 3 gate: visible keyboard focus on every interactive control (structure.css
-// baseline `:focus-visible` outline; themes may restyle, not remove).
+// baseline `:focus-visible` outline; may be restyled, never removed). On T1 since P1c: until then
+// this opened the unstyled `strip` layout, which no theme used, so T1's own buttons went unchecked.
 test("every control shows a visible outline when keyboard-focused", async ({ page }) => {
-  await page.goto(`/?fixture=${encodeURIComponent("typical / all caps")}&layout=strip`);
+  await page.goto(`/?fixture=${encodeURIComponent("typical / all caps")}`);
   await expect(page.getByTestId("matrix-cell")).toBeVisible();
 
   const controls = ["mp-btn-prev", "mp-btn-play", "mp-btn-next", "mp-btn-lyrics", "mp-volume"];

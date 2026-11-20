@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
-import doc from "../../docs/THEME_CONTRACT.md?raw";
+import doc from "../../docs/HOME.md?raw";
 import guard from "./guard.css?raw";
 import shell from "./shell.css?raw";
 
-// The cascade layers (M3 L1, THEME_CONTRACT.md "Layer order"): every stylesheet goes through shell.css, once, into
-// its layer. A stylesheet imported anywhere else would be unlayered, and unlayered CSS beats every layer for ordinary
-// declarations, so a stray import would silently outrank the themes. The browser side (the guard really winning over
-// `!important` from a theme, a user snippet and unlayered CSS) is e2e/contract.spec.ts.
+// The cascade layers (M3 L1; docs/HOME.md "The guard"): every stylesheet goes through shell.css, once, into its layer.
+// A stylesheet imported anywhere else would be unlayered, and unlayered CSS beats every layer for ordinary
+// declarations, so a stray import would silently outrank the app's own CSS. The browser side (the guard really winning
+// over `!important` from the app's own layer, unlayered CSS and a layer added later) is e2e/contract.spec.ts.
+// Since P1c two layers are left: the `theme` and `user` layers went with the theme system (PLAN.md D20).
 
-const LAYERS = ["guard", "base", "theme", "user"];
+const LAYERS = ["guard", "base"];
 
 /** `@import "<path>" layer(<name>);` statements, in order. */
 const imports = [...shell.matchAll(/@import\s+"([^"]+)"\s+layer\((\w+)\);/g)].map((m) => ({ path: m[1], layer: m[2] }));
@@ -25,8 +26,8 @@ describe("shell.css", () => {
     expect(first.replace(/\s+/g, " ")).toBe(`@layer ${LAYERS.join(", ")}`);
   });
 
-  it("declares the order THEME_CONTRACT.md documents", () => {
-    const documented = /\n## Layer order[^\n]*\n```\r?\n(@layer [^;]+);/.exec(doc.replace(/\r\n/g, "\n"))?.[1];
+  it("declares the order docs/HOME.md documents", () => {
+    const documented = /\n## The guard\n[\s\S]*?```\r?\n(@layer [^;]+);/.exec(doc.replace(/\r\n/g, "\n"))?.[1];
     expect(documented).toBe(`@layer ${LAYERS.join(", ")}`);
   });
 
@@ -45,12 +46,12 @@ describe("shell.css", () => {
     expect([...imported].sort()).toEqual([...files].sort());
   });
 
-  it("puts each stylesheet in its layer: the guard in guard, themes in theme, the app's own in base", () => {
-    for (const { path, layer } of imports) {
-      const expected = path === "./guard.css" ? "guard" : path.startsWith("../../themes/") ? "theme" : "base";
-      expect(layer, path).toBe(expected);
-    }
-    expect(imports.some((i) => i.layer === "user"), "user snippets arrive at runtime (M3), none are bundled").toBe(false);
+  it("puts the guard in guard and everything else, T1 included, in base", () => {
+    for (const { path, layer } of imports) expect(layer, path).toBe(path === "./guard.css" ? "guard" : "base");
+  });
+
+  it("imports T1 last, so it wins the ties with structure.css in base (shell.css says why it wins the rest)", () => {
+    expect(imports[imports.length - 1].path).toBe("../../themes/t1-default/theme.css");
   });
 
   it("is the only stylesheet a module imports (tests may read CSS ?raw)", () => {

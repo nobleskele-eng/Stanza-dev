@@ -29,7 +29,7 @@ function useSpotify(): PlayerStore | null {
     if (!store) return;
     store.registerAdapter(new SpotifyAdapter());
     store.switchSource("spotify");
-    // ←/→ seek 5 s (M1 R2); no visible seek control exists in the v1 contract.
+    // ←/→ seek 5 s (M1 R2); the player has no visible seek control (docs/HOME.md "Not built").
     const removeKeys = installSeekKeys(() => store.getSnapshot(), (ms) => store.seek(ms));
     return () => {
       removeKeys();

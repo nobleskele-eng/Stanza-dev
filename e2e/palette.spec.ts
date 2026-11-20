@@ -25,7 +25,7 @@ async function readArtVars(page: import("@playwright/test").Page) {
 
 for (const name of ARTWORK_FIXTURES) {
   test(`--mp-art-fg meets WCAG AA 4.5:1 against --mp-art-1 — ${name}`, async ({ page }) => {
-    await page.goto(`/?fixture=${encodeURIComponent(name)}&layout=strip`);
+    await page.goto(`/?fixture=${encodeURIComponent(name)}`);
     await expect(page.getByTestId("matrix-cell")).toBeVisible();
 
     const { art1, art2, art3, artFg } = await readArtVars(page);
@@ -43,7 +43,7 @@ for (const name of ARTWORK_FIXTURES) {
 }
 
 test("--mp-art-* are absent when the track has no artwork", async ({ page }) => {
-  await page.goto(`/?fixture=${encodeURIComponent("no artwork, no album")}&layout=strip`);
+  await page.goto(`/?fixture=${encodeURIComponent("no artwork, no album")}`);
   await expect(page.getByTestId("matrix-cell")).toBeVisible();
   const value = await page.evaluate(
     () => getComputedStyle(document.querySelector(".mp-root")!).getPropertyValue("--mp-art-fg").trim(),

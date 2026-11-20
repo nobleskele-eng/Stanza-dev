@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 
 // CLAUDE.md: UI strings come from docs/COPY.md; missing strings render "[NEEDS COPY]".
 // The expected strings below are COPY.md's approved values (2026-10-22); a slot still unwritten must say [NEEDS COPY].
-const url = (fixture: string) => `/?fixture=${encodeURIComponent(fixture)}&layout=strip`;
+// T1 in its card layout since P1c; until then these opened the unstyled `strip` layout.
+const url = (fixture: string) => `/?fixture=${encodeURIComponent(fixture)}`;
 
 test("idle state and source badge render COPY.md's text", async ({ page }) => {
   await page.goto(url("idle"));

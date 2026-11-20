@@ -118,16 +118,6 @@
   text-align: right; /* clips from the start of the string, not the end, on this side */
   transform: rotate(6deg);
 }
-/* "Hide title" should also hide the decorative echo of it — data-hide-* is
-   customizer plumbing (Phase 4, not built yet), but this keeps the contract
-   coherent for when it is. */
-.mp-root[data-layout="card"][data-theme="t1-default"][data-hide-title]::before {
-  display: none;
-}
-.mp-root[data-layout="card"][data-theme="t1-default"][data-hide-artist]::after {
-  display: none;
-}
-
 /* --- Ring + artwork: .mp-progress and .mp-artwork share the "artwork" grid
    area. The ring (progress) is the larger, lower-stacked disc; the artwork sits
    centered on top and is smaller by exactly the ring's band width, so the ring's

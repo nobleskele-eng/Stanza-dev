@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import t1Json from "../../themes/t1-default/theme.json";
-import { CONTRACT_VERSION, validateCompanion, type ThemeManifest } from "./manifest";
+import { validateCompanion, type ThemeManifest } from "./manifest";
 
 describe("the real T1 theme.json", () => {
-  it("is written against this contract version and declares no `controls` (the variant model that read them went in P1b)", () => {
-    const t1 = t1Json as ThemeManifest & Record<string, unknown>;
-    expect(t1.contract).toBe(CONTRACT_VERSION);
-    expect(t1).not.toHaveProperty("controls");
-    expect(t1).toMatchObject({ id: "t1-default", layout: "card", window: { width: 340, height: 600 } });
+  it("has only the fields the app reads (docs/HOME.md): `contract`, `name` and the unread ones went in P1c", () => {
+    expect(Object.keys(t1Json).sort()).toEqual(["companion", "id", "layout", "window"]);
+    expect(t1Json as ThemeManifest).toMatchObject({ id: "t1-default", layout: "card", window: { width: 340, height: 600 } });
   });
 });
 

@@ -5,8 +5,8 @@
 
 Version 3 · 2026-11-16 · Status: **pets first** (D20–D25; your call, 2026-11-16: "ditch themes").
 - **Built and staying:** real Spotify music on Windows (M1); the pet, with three species, five palettes each and four accessories, travelling the card's outline, clickable, picked up and dropped (M2); the window (frameless, transparent, click-through); the settings window's shell (M3 L4a).
-- **Built and being retired:** what's left of the theme system: theme contract v12 and the cascade layers (P1c), and T1 as a temporary face (until P3). The effects layer and themes T2–T5 went in P1a; user themes, live reload, variants and the theme picker in P1b (both 2026-11-18). The last commit with all of it is tagged `themes-final`.
-- **Next:** P1c, the last of clearing the ground (§5). Then the home (§4c) and what the pet does with your music (§4d).
+- **Retired (P1, 2026-11-18/19):** the theme system. The effects layer and themes T2–T5 went in P1a; user themes, live reload, variants and the theme picker in P1b; the theme contract, the `theme` and `user` cascade layers and the unused layouts in P1c, with `docs/HOME.md`, the player's parts list, in the contract's place. T1 stays as a temporary face until the home (P3). The last commit with all of it is tagged `themes-final`.
+- **Next:** the home (§4c, P3; its design round waits for your references) and the two spikes (P2), then what the pet does with your music (§4d).
 
 Version 2 (2026-10-17, "real music, then a companion") and version 1 (2026-09-11) are in git history.
 
@@ -179,7 +179,7 @@ Kept as written in v1 (history). Later surprises live in `docs/DECISIONS.md`.
 │ ✗ REMOVED BY P1: the effects layer, src/fx (P1a); ThemeService       │
 │   (scan, validate, watch files), variants (P1b); theme layer (P1c)   │
 └──────────────────────────────────────────────────────────────────────┘
-✓ on main   ○ planned (step in §5)   ✗ removed by P1 (the theme layer: on main until P1c)
+✓ on main   ○ planned (step in §5)   ✗ removed by P1
 ```
 
 One adapter is built: Spotify on Windows, in Rust. The macOS adapter (Rust) and the SoundCloud one (JS) are post-launch and post-v1. The store normalises every source into one shape. Artwork palette extraction runs in TypeScript, not in a Rust `ArtworkService` (DECISIONS.md 2026-09-22): Windows artwork reaches the webview as a `data:` URL, so the canvas is never tainted. Revisit Rust only if the macOS adapter's remote artwork URLs taint it.
@@ -250,15 +250,15 @@ interface NowPlaying {
 Until 2026-11-16 this section was "the design showcase": a theme contract, five first-party themes, user themes loaded and hot-swapped at run time, variants, and a planned customizer, snippets and theme packages. D20 retires all of it, and P1 (§5) removes it. The full text is PLAN.md v2 in git history; the last commit with the system working is tagged `themes-final`.
 
 ### What it was (for reading older code and DECISIONS.md entries)
-- **Contract:** `docs/THEME_CONTRACT.md`, v12 at retirement: one fixed DOM (`.mp-root`, `.mp-window`, the parts), data attributes, CSS variables and the `theme.json` fields. From P0 it only shrinks: a P1 slice that removes a part removes it from the doc in the same change, nothing is added, and the version stays 12. P1c replaces it with the home's own short parts list (`docs/HOME.md`, §4c).
+- **Contract:** `docs/THEME_CONTRACT.md`, v12 at retirement: one fixed DOM (`.mp-root`, `.mp-window`, the parts), data attributes, CSS variables and the `theme.json` fields. From P0 it only shrank: a P1 slice that removed a part removed it from the doc in the same change, nothing was added, and the version stayed 12. P1c (2026-11-19) replaced it with the home's own short parts list, `docs/HOME.md`: internal, no version (D22), rewritten by the home (§4c).
 - **Themes:** T1 Default ("Ring + Depth"), T2 Glow Card, T3 Micro Pill, T4 Extreme, T5 Kinetic. Each stress-tested a different part of the contract, which is why none of them was about anything. T1 stays, hard-wired, as a temporary face until the home replaces it (P3).
-- **Runtime:** user themes from `<app data dir>/themes/` through the asset protocol (M3 L2), live reload (M3 L3), cascade layers `guard, base, theme, user` (M3 L1), variants in `localStorage` (Slice 1), the theme list in the right-click menu (Slice 4).
+- **Runtime:** user themes from `<app data dir>/themes/` through the asset protocol (M3 L2), live reload (M3 L3), cascade layers `guard, base, theme, user` (M3 L1; `guard, base` since P1c), variants in `localStorage` (Slice 1), the theme list in the right-click menu (Slice 4).
 - **Effects layer (D16):** shapes, a waveform, text effects, split-flap, flow, morph and debris, the audio-looking ones on a simulated beat. Removed with it (D21).
 - **Customization layers (D14):** the customizer, CSS snippets and theme packages were never built past the variant model. Dropped.
 
 ### What survives it
 - **One DOM.** `src/player/Player.tsx` stays the single structure. The home styles it and may change its parts (§4c).
-- **The guard.** `src/theme/guard.css` and its e2e checks: the source badge always visible, the artwork's locked properties locked (D10), nothing interactive on or over the artwork.
+- **The guard.** `src/theme/guard.css` and its e2e checks: the source badge always visible, the artwork's locked properties locked (D10), nothing interactive on or over the artwork. `docs/HOME.md` states its rules.
 - **The artwork palette** (`src/theme/palette.ts`, `--mp-art-1..3`, `--mp-art-fg`) and the contrast check.
 - **Fixtures and the matrix** (below), run against one layout.
 - **The pattern** of validating a package in Rust and watching its folder, reused for user-made pets (§4e).
@@ -272,7 +272,7 @@ Until 2026-11-16 this section was "the design showcase": a theme contract, five 
 - macOS automation permission denied + how to fix `[NEEDS COPY]` (post-launch)
 - Settings labels and tray menu items `[NEEDS COPY]`; source-badge wording: written, and it must meet each service's attribution rules
 - The pet: species, palette and accessory names, menu labels, its settings section `[NEEDS COPY]` (§4b)
-- Leaving with the theme system (P1c): theme names, the effect labels, the customizer, contrast, variant, snippet and theme-package strings, Reset appearance
+- Gone with the theme system (P1c, 2026-11-19): theme names, the effect labels, the customizer, contrast, variant, snippet and theme-package strings, Reset appearance, the settings window's themes section
 
 Keep these in `docs/COPY.md`; code reads from there.
 
@@ -458,17 +458,18 @@ Customization is still what the project is for. The pet is where it lives now.
 
 Every step ends in a gate. Nothing moves forward on "should work." Work runs as **one slice per "continue"**, committed locally on `main`, never pushed unless you ask. No hour estimates in v3: v2's were rough, and the two biggest steps (P3, P4) depend on design rounds.
 
-### Where we are (2026-11-16)
+### Where we are (2026-11-19)
 - **Built and staying:**
   - **M1 Real music** (done 2026-10-17): the GSMTC adapter, transport, position within 0.2 s over 5 minutes, keyboard seek, "Spotify not running" with recovery, Spotify's own volume, the lyrics button.
   - **M2 The pet** (automated gate passed 2026-11-07): renderer, skin format v2, the brain, the whole outline, click / pick up / drop, a shelf, the picker, three species × five palettes × four accessories, the lab.
   - **The window** (Slices 2, 3, 5, 6): frameless, transparent, always on top, click-through, drag, position remembered, a real CSP.
   - **M3 L4a:** the settings window's shell and its companion section.
-- **Built and being retired (D20, D21):** the `theme` and `user` cascade layers (M3 L1) and THEME_CONTRACT.md (P1c); T1 until the home. Tag `themes-final`.
+- **Kept until the home (P3):** T1, hard-wired. Tag `themes-final`.
 - **Removed (P1a, 2026-11-18):** themes T2–T5 and the effects layer.
 - **Removed (P1b, 2026-11-18):** user themes and live reload (M3 L2/L3) with their Rust side and the asset protocol; variants and the remembered theme (Slice 1); the theme list in the menu (Slice 4); the settings window's themes section and Reset appearance. The pet's setting has its own key, carried over once; the pet is on by default (D25).
+- **Removed (P1c, 2026-11-19):** THEME_CONTRACT.md and its doc tests (`docs/HOME.md` lists the parts now); the `theme` and `user` cascade layers (M3 L1); the `pill` and `strip` layouts; theme.json's contract version and the fields nothing read; COPY.md's theme, effect, customizer, snippet and reset slots.
 - **Dropped unbuilt:** M3 L4b (theme previews), L5 (customizer), L6 (snippets, theme `.zip`), S7 (genre fonts).
-- **Tests at the last full run (2026-11-18, P1b):** 506 unit (Vitest), 335 e2e + 9 skipped (Playwright, Chromium + WebKit), `cargo test` 17. P1 removes the theme and effect tests with their features, so the counts drop; each P1 slice reports the new ones (P1b's came down from 573, 377 + 9 and 35; P1a's from 622, 959 + 65 and 35).
+- **Tests at the last full run (2026-11-19, P1c):** 502 unit (Vitest), 329 e2e + 9 skipped (Playwright, Chromium + WebKit), `cargo test` 17. P1 removed the theme and effect tests with their features, so the counts dropped: P1c's from 506, 335 + 9 and 17; P1b's from 573, 377 + 9 and 35; P1a's from 622, 959 + 65 and 35.
 - **Open from before, still open:** your visual review of the pet (the M2 gate); CPU with music playing; the Store build of Spotify; real 125%/150% displays.
 
 ### History: v2's milestones
@@ -504,7 +505,7 @@ Remove what D20 and D21 retire, in three slices that each leave `main` working. 
   - The settings window's themes section and Reset appearance; the fixtures in `dev/fixtures/user-themes` and `user-theme-edits`.
   - The saved setting shrinks to the pet's, with your current choice carried over.
   - The pet on by default (D25).
-- **P1c The contract.**
+- **P1c The contract.** Done 2026-11-19 (DECISIONS.md).
   - `docs/THEME_CONTRACT.md` and its doc tests retire. `docs/HOME.md` starts as the short list of the parts that remain and the guard's rules, and `CLAUDE.md` points at it.
   - The cascade layers shrink to what's left, and so do the layouts: `pill` and `strip` have no theme since P1a (the dev harness and three e2e specs still open `strip`).
   - COPY.md's theme, effect, customizer and snippet slots go (about 28 of the 68 empty ones).

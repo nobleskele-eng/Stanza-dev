@@ -2,29 +2,25 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { fixtures } from "../dev/fixtures/nowPlaying";
 
-// docs/THEME_CONTRACT.md is the source of truth. These tests read it and compare it with
-// what the player really renders, so the doc can't quietly drift from the code.
+// docs/HOME.md lists the player's parts (P1c; docs/THEME_CONTRACT.md until then). These tests read its Root and
+// Parts lists and compare them with what the player really renders, so the doc can't quietly drift from the code.
+// The rest checks what docs/HOME.md calls the guard: the locks, and no control over the artwork.
 
-const contract = readFileSync("docs/THEME_CONTRACT.md", "utf8");
+const home = readFileSync("docs/HOME.md", "utf8");
 
 interface ThemeJson {
   id: string;
-  contract: number;
-  layout: string;
   window: { width: number; height: number };
 }
 
-// The bundled themes, each styling exactly one layout: T1 only since P1a (PLAN.md D20).
-const THEMES = ["t1-default"].map((id) => ({
-  id,
-  json: JSON.parse(readFileSync(`themes/${id}/theme.json`, "utf8")) as ThemeJson,
-}));
+// T1, the one theme left (PLAN.md D20), hard-wired until the home (P3).
+const T1 = JSON.parse(readFileSync("themes/t1-default/theme.json", "utf8")) as ThemeJson;
 
 /** Bullet items of the form "- `<token>` …" inside one `## ` section. */
 function bulletTokens(section: string, pattern: RegExp): string[] {
-  const start = contract.indexOf(`\n## ${section}`);
+  const start = home.indexOf(`\n## ${section}`);
   expect(start, `section "${section}" exists`).toBeGreaterThan(-1);
-  const rest = contract.slice(start + 1);
+  const rest = home.slice(start + 1);
   const end = rest.indexOf("\n## ", 3);
   const body = end === -1 ? rest : rest.slice(0, end);
   return body.split("\n").flatMap((line) => {
@@ -36,11 +32,8 @@ function bulletTokens(section: string, pattern: RegExp): string[] {
 const documentedParts = bulletTokens("Parts", /^- `\.(mp-[a-z-]+)`/);
 const documentedRootAttrs = bulletTokens("Root", /^- `(data-[a-z-]+)`/);
 
-const url = (fixture: string, layout = "card", theme = "t1-default") =>
-  `/?fixture=${encodeURIComponent(fixture)}&layout=${layout}&theme=${theme}`;
-
-async function open(page: Page, fixture: string, layout = "card", theme = "t1-default") {
-  await page.goto(url(fixture, layout, theme));
+async function open(page: Page, fixture: string) {
+  await page.goto(`/?fixture=${encodeURIComponent(fixture)}`);
   await expect(page.getByTestId("matrix-cell")).toBeVisible();
 }
 
@@ -80,14 +73,6 @@ test("Root attribute list == every data-* attribute the player sets (incl. data-
   expect([...rendered].sort()).toEqual([...documentedRootAttrs].sort());
 });
 
-test("the doc's stated contract version matches manifest.ts and every theme.json", async () => {
-  const { CONTRACT_VERSION } = await import("../src/theme/manifest");
-  const m = /Contract version: (\d+)\*\*/.exec(contract);
-  expect(m, "doc has a **Contract version: N** line").toBeTruthy();
-  expect(Number(m![1])).toBe(CONTRACT_VERSION);
-  for (const t of THEMES) expect(t.json.contract, t.id).toBe(CONTRACT_VERSION);
-});
-
 test("data-hover follows the pointer and clears on leave", async ({ page }) => {
   await open(page, "typical / all caps");
   const root = page.locator(".mp-root");
@@ -108,66 +93,38 @@ test("boolean data-cap-* attributes are present-or-absent, never data-cap-x=\"fa
   }
 });
 
-for (const { id, json } of THEMES) {
-  test(`theme.json \`window\` fits every state and is filled by the largest one — ${id}`, async ({ page }) => {
-    let maxW = 0;
-    let maxH = 0;
-    for (const name of Object.keys(fixtures)) {
-      await open(page, name, json.layout, id);
-      // Hover, not just the default state — a theme may reveal more content on
-      // data-hover (T3's collapsed pill) and the window must fit that too, since the
-      // native window can't resize itself on hover. A no-op for themes that don't
-      // change size on hover.
-      await page.locator(".mp-window").hover();
-      const box = (await page.locator(".mp-window").boundingBox())!;
-      expect(box.width, `${name} (hover): width`).toBeLessThanOrEqual(json.window.width + 1);
-      expect(box.height, `${name} (hover): height`).toBeLessThanOrEqual(json.window.height + 1);
-      maxW = Math.max(maxW, box.width);
-      maxH = Math.max(maxH, box.height);
-    }
-    // "Filled by the largest" is a looser bound than "fits within" above: Chromium and
-    // WebKit measured several px apart on T3's tiny (7–9px) hover-revealed text lines —
-    // real cross-engine font-metric variance, not a bug (PLAN.md already flags WebKit
-    // here as "not identical to WKWebView, still needs the real-Mac pass"). The ceiling
-    // check must stay tight (content overflowing the native window is a real bug on
-    // either engine); "how snugly the largest state fills it" tolerates more slack.
-    // 12, not 8: a later run measured WebKit's CJK fixture at 81.5px against T3's
-    // then-height of 80 (font-metric variance run-to-run, not just engine-to-engine) —
-    // 8px wasn't enough headroom once both sources of variance are accounted for.
-    const FILL_TOLERANCE = 12;
-    // t1-default is a deliberate, documented exception to "not needlessly larger" (the
-    // field table's own words) — its window reserves real margin around .mp-window on
-    // purpose, for the "Collage" layer's text to peek past the card's own edges without
-    // being clipped by the native window frame once real window sizing is built
-    // (docs/DECISIONS.md 2026-09-22). The ceiling check above still applies to every
-    // theme unconditionally — .mp-window overflowing its declared window is still a
-    // real bug regardless of the reason the window itself is sized generously.
-    if (id !== "t1-default") {
-      expect(maxW, "widest state fills window.width").toBeGreaterThanOrEqual(json.window.width - FILL_TOLERANCE);
-      expect(maxH, "tallest state fills window.height").toBeGreaterThanOrEqual(json.window.height - FILL_TOLERANCE);
-    }
-  });
+test(`theme.json \`window\` fits every state — ${T1.id}`, async ({ page }) => {
+  for (const name of Object.keys(fixtures)) {
+    await open(page, name);
+    // Hover too, not just the default state: the native window can't resize itself on hover, so it must already fit
+    // anything shown on data-hover. (A no-op for T1, which changes nothing on hover; T3's pill grew.)
+    await page.locator(".mp-window").hover();
+    const box = (await page.locator(".mp-window").boundingBox())!;
+    expect(box.width, `${name} (hover): width`).toBeLessThanOrEqual(T1.window.width + 1);
+    expect(box.height, `${name} (hover): height`).toBeLessThanOrEqual(T1.window.height + 1);
+  }
+  // No "filled by the largest state" check: T1's window is larger than its card on purpose, for the Collage to show
+  // past the card's sides (docs/HOME.md; DECISIONS.md 2026-09-22). Until P1c the other themes had that check, with a
+  // 12 px tolerance for cross-engine font metrics; the home will need it back if its window should fit snugly.
+});
 
-  test(`${json.layout} layout (${id}): every rendered part has an explicit grid placement (nothing auto-placed)`, async ({
-    page,
-  }) => {
-    for (const name of Object.keys(fixtures)) {
-      await open(page, name, json.layout, id);
-      const auto = await page.evaluate(() =>
-        [...document.querySelector(".mp-window")!.children].flatMap((el) => {
-          const s = getComputedStyle(el);
-          return s.gridColumnStart === "auto" || s.gridRowStart === "auto" ? [el.className] : [];
-        }),
-      );
-      expect(auto, `${name}: auto-placed parts`).toEqual([]);
-    }
-  });
-}
+test(`card layout (${T1.id}): every rendered part has an explicit grid placement (nothing auto-placed)`, async ({ page }) => {
+  for (const name of Object.keys(fixtures)) {
+    await open(page, name);
+    const auto = await page.evaluate(() =>
+      [...document.querySelector(".mp-window")!.children].flatMap((el) => {
+        const s = getComputedStyle(el);
+        return s.gridColumnStart === "auto" || s.gridRowStart === "auto" ? [el.className] : [];
+      }),
+    );
+    expect(auto, `${name}: auto-placed parts`).toEqual([]);
+  }
+});
 
 test("guard: opacity/transform/mask/mix-blend-mode still locked; crop/filter/animation are now theme-authorable (D10 relaxed 2026-09-22)", async ({
   page,
 }) => {
-  // T1 puts its own clip-path and animation on .mp-artwork, but in a layer (M3 L1): the hostile sheet below is
+  // T1 puts its own clip-path and animation on .mp-artwork, but in a layer (`base`, M3 L1): the hostile sheet below is
   // unlayered, and unlayered CSS outranks every layer for ordinary declarations whatever the specificity, so only the
   // guard (`!important`, first layer) stands between it and the locked properties. (Until P1a this ran on T2, which
   // sets none of them, a choice made before the layers existed.)
@@ -188,23 +145,22 @@ test("guard: opacity/transform/mask/mix-blend-mode still locked; crop/filter/ani
   expect(art).toEqual({
     // still guard-locked
     opacity: "1", transform: "none", mask: "none", blend: "normal",
-    // theme/user-authorable since the D10 relaxation — the hostile stylesheet's values took effect
+    // authorable since the D10 relaxation — the hostile stylesheet's values took effect
     clipPath: "circle(30%)", filter: "blur(8px)", radius: "50%", animation: "x",
   });
   await expect(page.locator(".mp-source-badge")).toBeVisible();
   expect(await page.locator(".mp-source-badge").evaluate((e) => getComputedStyle(e).opacity)).toBe("1");
 });
 
-// Cascade layers (M3 L1, "Layer order"): src/theme/shell.css puts every stylesheet in `guard, base, theme, user`.
-// Each attack is added after the page has loaded, the way the runtime loader and user snippets will arrive: the S4
-// spike saw a layer order flip once a layer was registered dynamically (DECISIONS.md 2026-09-17).
+// Cascade layers (M3 L1; docs/HOME.md "The guard"): src/theme/shell.css puts every stylesheet in `guard, base` (since
+// P1c: the `theme` and `user` layers went with the theme system). Each attack is added after the page has loaded: the
+// S4 spike saw a layer order flip once a layer was registered dynamically (DECISIONS.md 2026-09-17).
 const LOCKED_ATTACK = `
   .mp-artwork { opacity: .2 !important; transform: rotate(9deg) !important; mask: linear-gradient(#000, transparent) !important;
                 mix-blend-mode: multiply !important; }
   .mp-source-badge { display: none !important; visibility: hidden !important; opacity: 0 !important; }`;
 for (const [from, wrap] of [
-  ["a theme", (css: string) => `@layer theme { ${css} }`],
-  ["a user snippet", (css: string) => `@layer user { ${css} }`],
+  ["the app's own layer (base)", (css: string) => `@layer base { ${css} }`],
   ["unlayered CSS", (css: string) => css],
   ["a layer the app doesn't know", (css: string) => `@layer sneaky { ${css} }`],
 ] as const) {
@@ -226,19 +182,8 @@ for (const [from, wrap] of [
   });
 }
 
-test("layers: user beats theme beats base for ordinary declarations, whatever the specificity (M3 L1)", async ({ page }) => {
-  await open(page, "typical / all caps");
-  const color = () => page.locator(".mp-title").evaluate((e) => getComputedStyle(e).color);
-  const theme = await color();
-  // A base rule far more specific than the theme's own loses to it: the layer order decides, not specificity.
-  await page.addStyleTag({ content: `@layer base { html body #root .mp-root .mp-window .mp-title.mp-title { color: rgb(1, 2, 3); } }` });
-  expect(await color()).toBe(theme);
-  // A theme rule beats it in turn, and a plain user rule beats a very specific theme rule.
-  await page.addStyleTag({ content: `@layer theme { html body #root .mp-root .mp-window .mp-title.mp-title { color: rgb(4, 5, 6); } }` });
-  expect(await color()).toBe("rgb(4, 5, 6)");
-  await page.addStyleTag({ content: `@layer user { .mp-title { color: rgb(7, 8, 9); } }` });
-  expect(await color()).toBe("rgb(7, 8, 9)");
-});
+// Until P1c a test here checked that `user` beat `theme` beat `base` whatever the specificity. Both layers went; in
+// `base`, T1 wins over structure.css by specificity instead (src/theme/shell.css says why).
 
 const CONTROL_SELECTORS = [".mp-btn-prev", ".mp-btn-play", ".mp-btn-next", ".mp-btn-lyrics", ".mp-volume-wrap", ".mp-link-out"];
 
@@ -246,28 +191,26 @@ test("D10: interactive controls never overlap the artwork's bounding box", async
   // Every fixture × a full page.goto() each was comfortably over the default 30s budget in WebKit with five themes
   // (page loads are slower there); test.slow() triples it.
   test.slow();
-  for (const { id, json } of THEMES) {
-    for (const name of Object.keys(fixtures)) {
-      await open(page, name, json.layout, id);
-      await page.locator(".mp-window").hover(); // reveal hover-only controls (a theme may have them; T3 did)
-      // page.evaluate + getBoundingClientRect, not locator.boundingBox() — the latter
-      // waits for actionability/stability and hung indefinitely in WebKit here.
-      const overlaps = await page.evaluate((selectors) => {
-        const rect = (el: Element) => el.getBoundingClientRect();
-        const art = document.querySelector(".mp-artwork");
-        if (!art) return []; // idle/error: no artwork rendered
-        const a = rect(art);
-        const hits: string[] = [];
-        for (const sel of selectors) {
-          const el = document.querySelector(sel);
-          if (!el) continue; // conditional part absent (volume/link-out)
-          const b = rect(el);
-          const overlap = !(b.right <= a.left || b.left >= a.right || b.bottom <= a.top || b.top >= a.bottom);
-          if (overlap) hits.push(sel);
-        }
-        return hits;
-      }, CONTROL_SELECTORS);
-      expect(overlaps, `${id} ${name}: overlaps .mp-artwork`).toEqual([]);
-    }
+  for (const name of Object.keys(fixtures)) {
+    await open(page, name);
+    await page.locator(".mp-window").hover(); // reveal hover-only controls (T1 has none; T3 did)
+    // page.evaluate + getBoundingClientRect, not locator.boundingBox() — the latter
+    // waits for actionability/stability and hung indefinitely in WebKit here.
+    const overlaps = await page.evaluate((selectors) => {
+      const rect = (el: Element) => el.getBoundingClientRect();
+      const art = document.querySelector(".mp-artwork");
+      if (!art) return []; // idle/error: no artwork rendered
+      const a = rect(art);
+      const hits: string[] = [];
+      for (const sel of selectors) {
+        const el = document.querySelector(sel);
+        if (!el) continue; // conditional part absent (volume/link-out)
+        const b = rect(el);
+        const overlap = !(b.right <= a.left || b.left >= a.right || b.bottom <= a.top || b.top >= a.bottom);
+        if (overlap) hits.push(sel);
+      }
+      return hits;
+    }, CONTROL_SELECTORS);
+    expect(overlaps, `${T1.id} ${name}: overlaps .mp-artwork`).toEqual([]);
   }
 });

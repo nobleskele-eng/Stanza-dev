@@ -23,7 +23,7 @@ export interface SpotifyState {
   canSeek: boolean;
 }
 
-/** No Spotify session (Spotify not running): `unavailable` with no track (THEME_CONTRACT.md per-state table). */
+/** No Spotify session (Spotify not running): `unavailable` with no track (docs/HOME.md per-state table). */
 export const NOT_RUNNING: NowPlaying = { ...IDLE_NOW_PLAYING, status: "unavailable" };
 
 /** Wire format of Rust's `SpotifyVolume`: Spotify's own level in the Windows mixer (S5, Core Audio). */
@@ -37,7 +37,7 @@ export interface SpotifyVolume {
 /**
  * One state as the player shows it. No session → not running; a session with nothing loaded
  * (empty title) or stopped → idle. Volume is on when Spotify has an audio session (S5). Shuffle and
- * repeat stay off: the v1 contract has no controls for them. GSMTC always reports the album field,
+ * repeat stay off: the player has no controls for them (docs/HOME.md). GSMTC always reports the album field,
  * so `album` is on whenever there is one.
  */
 export function toNowPlaying(state: SpotifyState, artwork: string | undefined, volume?: SpotifyVolume | null): NowPlaying {

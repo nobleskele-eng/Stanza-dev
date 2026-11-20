@@ -1,7 +1,5 @@
-// Every first-party theme's manifest, keyed by id. Production code needs this (the dev
-// harness used to keep its own copy). User themes, from the runtime loader (M3 L2), went in P1b.
-// One left since P1a (2026-11-18): T2–T5 were retired with the theme system (PLAN.md D20). T1 stays, hard-wired,
-// until the home replaces it (P3).
+// T1's manifest, the one theme left (PLAN.md D20): hard-wired until the home replaces it (P3). User themes, from the
+// runtime loader (M3 L2), went in P1b; T2–T5 in P1a. Production code and the dev harness read it from here.
 import t1Json from "../../themes/t1-default/theme.json";
 import type { ThemeManifest } from "./manifest";
 

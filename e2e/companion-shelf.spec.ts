@@ -37,7 +37,7 @@ for (const theme of THEMES)
     const wrong: string[] = [];
     const shortest: Record<string, number> = {};
     for (const name of Object.keys(fixtures)) {
-      await page.goto(`/?fixture=${encodeURIComponent(name)}&theme=${theme.id}&layout=${theme.layout}`);
+      await page.goto(`/?fixture=${encodeURIComponent(name)}`); // the harness always renders T1, the one theme left
       await page.locator(".mp-window").waitFor();
       // Fonts and the artwork settle the layout.
       await page.evaluate(() => document.fonts.ready);

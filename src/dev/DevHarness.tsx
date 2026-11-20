@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { MockAdapter } from "../adapters/mockAdapter";
-import { DEFAULT_THEME } from "../theme/registry";
-import { Player, type Layout } from "../player/Player";
+import { DEFAULT_THEME, MANIFESTS } from "../theme/registry";
+import { Player } from "../player/Player";
 import { PlayerStore, interpolatePositionMs } from "../store/playerStore";
 import type { NowPlaying } from "../types/player";
 import { CompanionLab } from "./CompanionLab";
@@ -14,18 +14,16 @@ import { CompanionLab } from "./CompanionLab";
 
 type FixtureMap = Record<string, NowPlaying>;
 
-const LAYOUTS: readonly Layout[] = ["strip", "pill", "card"];
-
-// The bundled themes, each styling exactly one layout (docs/PLAN.md §4): T1 only since P1a. Default
-// theme id used whenever `?theme=` is absent, e.g. old links that only set `?layout=`.
-const THEMES = [{ id: "t1-default", layout: "card" as Layout }];
+// T1, the one theme left (PLAN.md D20), in its one layout. Until P1c `?layout=` and `?theme=` picked others; a link
+// that still carries them gets T1 all the same.
+const T1 = MANIFESTS[DEFAULT_THEME];
 
 /**
- * `?fixture=<name>&layout=<layout>&theme=<id>` renders exactly one fixture state with a
- * static position, for the Playwright fixture matrix (e2e/matrix.spec.ts). No store, no
- * interpolation — deterministic output is what screenshots need.
+ * `?fixture=<name>` renders exactly one fixture state with a static position, for the
+ * Playwright fixture matrix (e2e/matrix.spec.ts). No store, no interpolation —
+ * deterministic output is what screenshots need.
  */
-function MatrixCell({ fixtureName, layout, theme }: { fixtureName: string; layout: Layout; theme: string }) {
+function MatrixCell({ fixtureName }: { fixtureName: string }) {
   const [fixtures, setFixtures] = useState<FixtureMap | null>(null);
 
   useEffect(() => {
@@ -38,7 +36,7 @@ function MatrixCell({ fixtureName, layout, theme }: { fixtureName: string; layou
 
   return (
     <div data-testid="matrix-cell" style={{ display: "inline-block", padding: 16, background: "#f6f6f6" }}>
-      <Player nowPlaying={fixture} positionMs={fixture.positionMs} layout={layout} theme={theme} platform="windows" />
+      <Player nowPlaying={fixture} positionMs={fixture.positionMs} layout={T1.layout} theme={T1.id} platform="windows" />
     </div>
   );
 }
@@ -46,18 +44,8 @@ function MatrixCell({ fixtureName, layout, theme }: { fixtureName: string; layou
 export function DevHarness() {
   const params = new URLSearchParams(window.location.search);
   const fixtureName = params.get("fixture");
-  const layoutParam = params.get("layout") as Layout | null;
-  const themeParam = params.get("theme");
   if (params.get("lab") === "companion") return <CompanionLab />;
-  if (fixtureName) {
-    return (
-      <MatrixCell
-        fixtureName={fixtureName}
-        layout={layoutParam && LAYOUTS.includes(layoutParam) ? layoutParam : "card"}
-        theme={themeParam ?? DEFAULT_THEME}
-      />
-    );
-  }
+  if (fixtureName) return <MatrixCell fixtureName={fixtureName} />;
   return <FullHarness />;
 }
 
@@ -67,8 +55,6 @@ function FullHarness() {
   const [adapter] = useState(() => new MockAdapter("spotify", { source: "spotify", status: "idle", positionMs: 0, positionUpdatedAt: Date.now(), caps: { seek: false, volume: false, shuffle: false, repeat: false, album: false, lyrics: false } }));
   const [snapshot, setSnapshot] = useState<NowPlaying>(store.getSnapshot());
   const [now, setNow] = useState(Date.now());
-  const [theme, setTheme] = useState(DEFAULT_THEME);
-  const layout = THEMES.find((t) => t.id === theme)?.layout ?? "strip";
 
   useEffect(() => {
     import("../../dev/fixtures/nowPlaying").then((mod) => setFixtures(mod.fixtures));
@@ -108,20 +94,10 @@ function FullHarness() {
         ))}
       </fieldset>
 
-      <fieldset>
-        <legend>theme</legend>
-        {THEMES.map((t) => (
-          <label key={t.id} style={{ marginRight: 12 }}>
-            <input type="radio" name="theme" checked={theme === t.id} onChange={() => setTheme(t.id)} />
-            {t.id} ({t.layout})
-          </label>
-        ))}
-      </fieldset>
-
       <button onClick={() => store.playPause()}>play/pause</button>
 
       <div style={{ margin: "20px 0" }}>
-        <Player nowPlaying={snapshot} positionMs={positionMs} layout={layout} theme={theme} platform="windows" />
+        <Player nowPlaying={snapshot} positionMs={positionMs} layout={T1.layout} theme={T1.id} platform="windows" />
       </div>
 
       <pre>{JSON.stringify({ ...snapshot, interpolatedPositionMs: positionMs }, null, 2)}</pre>

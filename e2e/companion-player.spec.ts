@@ -4,7 +4,7 @@ import { fixtures } from "../dev/fixtures/nowPlaying";
 import type { SpotifyState, SpotifyVolume } from "../src/adapters/spotifyFeed";
 import { artPixelPx, spriteBoxPx } from "../src/companion/pixel";
 
-// The companion in the production player (PLAN.md §4b, M2 C2b; THEME_CONTRACT.md "Companion (v7)"). The production
+// The companion in the production player (PLAN.md §4b, M2 C2b; docs/HOME.md "The pet"). The production
 // bundle in a fake Tauri, like production.spec.ts: what the bundle asks of the native window is checked here, whether
 // Tauri then does it is checked by hand in the real exe (DECISIONS.md).
 test.use({ baseURL: "http://localhost:4173" });

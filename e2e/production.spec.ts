@@ -89,13 +89,13 @@ test("a saved pet that won't parse falls back to the default, on (D25), and is r
 
 // --- Native window (Slice 2). Tauri's IPC is replaced by a recorder, so these check what the bundle *asks*
 // the native window to do; whether Tauri then does it is checked by hand in the release exe (DECISIONS.md).
-// `theme` = the player's data-theme at the moment of the call (to check what happens before vs after a theme swap).
-type IpcCall = { cmd: string; args: Record<string, unknown>; theme: string | null };
+// (Until P1c each call also recorded the theme on screen, for the theme switch's tests, which P1b removed.)
+type IpcCall = { cmd: string; args: Record<string, unknown> };
 
 // `spotify` / `volume` are what Rust's `spotify_state` / `spotify_volume` answer (null = never published).
 async function fakeTauri(page: import("@playwright/test").Page, opts: { spotify?: SpotifyState; volume?: SpotifyVolume } = {}) {
   await page.addInitScript(({ spotify, volume }: { spotify: unknown; volume: unknown }) => {
-    const calls: { cmd: string; args: unknown; theme: string | null }[] = [];
+    const calls: { cmd: string; args: unknown }[] = [];
     const callbacks = new Map<number, (raw: unknown) => void>();
     let nextCallback = 1;
     let nextRid = 100;
@@ -124,8 +124,7 @@ async function fakeTauri(page: import("@playwright/test").Page, opts: { spotify?
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
         invoke: (cmd: string, args: unknown) => {
-          const theme = document.querySelector(".mp-root")?.getAttribute("data-theme") ?? null;
-          calls.push({ cmd, args: JSON.parse(JSON.stringify(args ?? {})), theme });
+          calls.push({ cmd, args: JSON.parse(JSON.stringify(args ?? {})) });
           // Resource-creating commands answer [rid, id]; everything else resolves to nothing.
           if (cmd === "plugin:menu|new") return Promise.resolve([nextRid, `menu-${nextRid++}`]);
           // The companion item's icons: their own rids, so the menu rids above stay 100, 101, …
@@ -156,7 +155,7 @@ test("in Tauri, with the pet off, launch sizes the window to T1's declared windo
   await page.goto("/");
   await expect(page.locator(".mp-root")).toHaveAttribute("data-theme", "t1-default");
   await expect.poll(() => ipcCalls(page, "plugin:window|set_size")).toEqual([
-    { cmd: "plugin:window|set_size", args: { label: "main", value: { Logical: { width: 340, height: 600 } } }, theme: "t1-default" },
+    { cmd: "plugin:window|set_size", args: { label: "main", value: { Logical: { width: 340, height: 600 } } } },
   ]);
 });
 

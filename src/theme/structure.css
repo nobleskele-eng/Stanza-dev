@@ -1,7 +1,7 @@
-/* Structural contract layer (docs/THEME_CONTRACT.md) — always loaded, independent
-   of which theme is active. Defines default grid placement per data-layout (themes
-   may override with their own grid-template-areas per the "grid-child rule"). Colors/fonts/motion are
-   theme-authored, not here. (Until P1b it also held the data-hide-<part> rules, which only variants used.) */
+/* The player's structure (docs/HOME.md): the default grid, the focus ring, the icons' motion and the
+   reduced-motion clamp. Colours and fonts are T1's (themes/t1-default/theme.css), which also replaces
+   the grid's arrangement. Until P1b this held the data-hide-<part> rules, which only variants used; until
+   P1c, two more layouts, `strip` and `pill`, which no theme had used since P1a. */
 
 .mp-root {
   display: inline-block;
@@ -12,53 +12,14 @@
   align-items: center;
 }
 
-/* Default artwork radius (D10 relaxed 2026-09-22, docs/DECISIONS.md): guard.css no
-   longer force-locks this, so themes that set no radius of their own (T2–T4 before P1a)
-   need a plain, low-specificity default to keep looking the same. A theme's own
-   higher-specificity rule overrides this normally. */
+/* Default artwork radius (D10 relaxed 2026-09-22, docs/DECISIONS.md): guard.css doesn't
+   lock it, so this plain, low-specificity default applies wherever nothing else sets a
+   radius. T1 crops its artwork with clip-path instead. */
 .mp-artwork {
   border-radius: 4px;
 }
 
-/* --- strip layout (T1) --- */
-.mp-root[data-layout="strip"] .mp-window {
-  grid-template-columns: auto 1fr auto;
-  grid-template-rows: auto auto auto auto;
-  grid-template-areas:
-    "artwork meta badge"
-    "progress progress progress"
-    "time time time"
-    "link controls volume";
-  column-gap: 14px;
-  row-gap: 6px;
-}
-.mp-root[data-layout="strip"] .mp-artwork { grid-area: artwork; }
-.mp-root[data-layout="strip"] .mp-meta { grid-area: meta; min-width: 0; }
-.mp-root[data-layout="strip"] .mp-source-badge { grid-area: badge; align-self: start; }
-.mp-root[data-layout="strip"] .mp-progress { grid-area: progress; }
-.mp-root[data-layout="strip"] .mp-time-current { grid-area: time; justify-self: start; }
-.mp-root[data-layout="strip"] .mp-time-total { grid-area: time; justify-self: end; }
-.mp-root[data-layout="strip"] .mp-controls { grid-area: controls; justify-self: center; }
-.mp-root[data-layout="strip"] .mp-volume-wrap { grid-area: volume; justify-self: center; align-self: center; }
-/* width:0 + min-width:100% = the link contributes nothing to the (auto) artwork column's width, then fills
-   it; longer text is truncated rather than pushing the title sideways. */
-.mp-root[data-layout="strip"] .mp-link-out { grid-area: link; width: 0; min-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* Idle / error replace the track block: they take the artwork+meta cells (row 1, cols 1–2). */
-.mp-root[data-layout="strip"] .mp-empty,
-.mp-root[data-layout="strip"] .mp-error { grid-area: 1 / 1 / 2 / 3; min-width: 0; }
-
-/* --- pill layout (minimal placeholder; T3 used it, and no bundled theme does since P1a) --- */
-.mp-root[data-layout="pill"] .mp-window {
-  grid-template-columns: auto 1fr auto auto;
-  grid-template-areas: "artwork meta controls badge";
-  column-gap: 10px;
-}
-.mp-root[data-layout="pill"] .mp-artwork { grid-area: artwork; }
-.mp-root[data-layout="pill"] .mp-meta { grid-area: meta; min-width: 0; }
-.mp-root[data-layout="pill"] .mp-controls { grid-area: controls; }
-.mp-root[data-layout="pill"] .mp-source-badge { grid-area: badge; }
-
-/* --- card layout (T2 used it as is; T1 replaces its arrangement) --- */
+/* --- card, the one layout (T1 replaces its arrangement; T2 used it as is until P1a) --- */
 .mp-root[data-layout="card"] .mp-window {
   grid-template-columns: 1fr;
   grid-template-areas:
@@ -86,7 +47,7 @@
 .mp-root[data-layout="card"] .mp-empty,
 .mp-root[data-layout="card"] .mp-error { grid-area: 1 / 1 / 8 / 2; min-width: 0; }
 
-/* Baseline visible keyboard focus (Phase 3 gate) — themes may restyle, not remove. */
+/* Baseline visible keyboard focus (Phase 3 gate) — may be restyled, never removed. */
 .mp-root button:focus-visible,
 .mp-root a:focus-visible,
 .mp-root input:focus-visible {
@@ -94,10 +55,11 @@
   outline-offset: 2px;
 }
 
-/* Icon motion (default for every theme). Animates the inline <svg>, not the button, so it
-   can't fight a theme's own button transforms. Click = pure :active (no remount, so focus
-   and hover survive). The svg remounts when play<->pause swap, which replays mp-icon-in.
-   Overridable: --mp-icon-press-scale, --mp-icon-idle-anim (set to `none` to disable). */
+/* Icon motion. Animates the inline <svg>, not the button, so it can't fight the button's
+   own transforms. Click = pure :active (no remount, so focus and hover survive). The svg
+   remounts when play<->pause swap, which replays mp-icon-in. (Until P1c two variables let a
+   theme tune this, --mp-icon-press-scale and --mp-icon-idle-anim; no theme ever set them, so
+   their defaults are written in place.) */
 .mp-btn-prev svg,
 .mp-btn-play svg,
 .mp-btn-next svg,
@@ -111,16 +73,16 @@
 .mp-btn-play:active svg,
 .mp-btn-next:active svg,
 .mp-btn-lyrics:active svg {
-  transform: scale(var(--mp-icon-press-scale, 0.8));
+  transform: scale(0.8);
 }
-.mp-btn-prev:active svg { transform: translateX(-2px) scale(var(--mp-icon-press-scale, 0.8)); }
-.mp-btn-next:active svg { transform: translateX(2px) scale(var(--mp-icon-press-scale, 0.8)); }
-/* Idle: only when paused, so a playing track has no motion competing with the theme. Three pulses,
+.mp-btn-prev:active svg { transform: translateX(-2px) scale(0.8); }
+.mp-btn-next:active svg { transform: translateX(2px) scale(0.8); }
+/* Idle: only when paused, so a playing track has no motion competing with the rest. Three pulses,
    then still: an endless pulse cost ~20% of a CPU core for as long as playback stayed paused, in
    the real transparent window (docs/DECISIONS.md, M1 R2). The svg remounts on every play<->pause
    swap, so each pause gets its three pulses. */
 .mp-root[data-status="paused"] .mp-btn-play svg {
-  animation: mp-icon-in 180ms ease-out, var(--mp-icon-idle-anim, mp-icon-idle 2.4s ease-in-out 180ms 3);
+  animation: mp-icon-in 180ms ease-out, mp-icon-idle 2.4s ease-in-out 180ms 3;
 }
 @keyframes mp-icon-in {
   from { transform: scale(0.6); }

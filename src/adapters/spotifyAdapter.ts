@@ -102,7 +102,7 @@ export class SpotifyAdapter implements PlayerAdapter {
   }
 
   toggleShuffle(): void {
-    // No shuffle control in the v1 contract (THEME_CONTRACT.md "Not in v1"), so nothing calls this yet.
+    // The player has no shuffle control (docs/HOME.md "Not built"), so nothing calls this yet.
   }
 
   setRepeat(_mode: RepeatMode): void {

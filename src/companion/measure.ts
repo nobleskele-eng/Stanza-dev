@@ -94,7 +94,7 @@ export function measureShelf(skin: Skin, card: Box, line: EdgeBox, parts: readon
 }
 
 /**
- * A theme's shelf line (contract v10): level with the base of the part it's declared beside, from the card's `side`
+ * A theme's shelf line (M2 C5b): level with the base of the part it's declared beside, from the card's `side`
  * to that part's near edge. Null when the part isn't rendered (or has no area), or leaves no room on that side.
  */
 export function shelfLine(side: Door, card: Box, beside: Box | null): EdgeBox | null {

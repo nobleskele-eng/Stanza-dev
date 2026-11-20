@@ -1,4 +1,4 @@
-// Artwork palette extraction (PLAN.md "Artwork and colour"; THEME_CONTRACT.md
+// Artwork palette extraction (PLAN.md "Artwork and colour"; docs/HOME.md
 // `--mp-art-1..3` / `--mp-art-fg`). Client-side (canvas), not the Rust ArtworkService
 // PLAN.md describes — no real Spotify adapter exists yet to feed one, and the Phase 3
 // gate runs against the Vite dev server, not a Tauri runtime (D-2026-09-22 in

@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import { fixtures } from "../dev/fixtures/nowPlaying";
 import { WCAG_AA_NORMAL, contrastRatio, parseColor } from "../src/theme/contrast";
 
-// One entry per bundled theme: T1 only since P1a (PLAN.md D20).
-const THEMES = [{ id: "T1", themeId: "t1-default", layout: "card" }];
+// T1, the one theme left (PLAN.md D20). Until P1a this looped over five themes, each in its layout.
+const THEMES = [{ id: "T1", layout: "card" }];
 
 const TEXT_PARTS = [
   ".mp-title",
@@ -21,14 +21,14 @@ const TEXT_PARTS = [
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-for (const { id, themeId, layout } of THEMES) {
+for (const { id, layout } of THEMES) {
   for (const name of Object.keys(fixtures)) {
     test(`${id} ${layout} — ${name}`, async ({ page }, testInfo) => {
       const consoleErrors: string[] = [];
       page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
       page.on("pageerror", (e) => consoleErrors.push(e.message));
 
-      await page.goto(`/?fixture=${encodeURIComponent(name)}&layout=${layout}&theme=${themeId}`);
+      await page.goto(`/?fixture=${encodeURIComponent(name)}`);
       const cell = page.getByTestId("matrix-cell");
       await expect(cell).toBeVisible();
       await expect(page.locator(".mp-source-badge")).toBeVisible(); // D10: never hidden

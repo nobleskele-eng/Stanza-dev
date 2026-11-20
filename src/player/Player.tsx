@@ -8,15 +8,16 @@ import type { NowPlaying } from "../types/player";
 import { formatMs, progressFraction } from "./format";
 import { LyricsIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon } from "./icons";
 
-export type Layout = "pill" | "card" | "strip";
+/** The one layout left (`pill` and `strip` went in P1c, docs/HOME.md). */
+export type Layout = "card";
 export type Platform = "windows" | "macos";
 
 interface PlayerProps {
   nowPlaying: NowPlaying;
   positionMs: number;
   layout: Layout;
-  /** Active theme id (contract v2, DECISIONS.md 2026-09-22) — lets a theme scope its
-   * CSS to itself via `[data-theme]`, needed once two themes can share one `layout`. */
+  /** T1's id, as `data-theme`: T1 scopes its CSS with it and `data-layout` (DECISIONS.md 2026-09-22). Both go with
+   * T1 when the home replaces it (PLAN.md P3). */
   theme: string;
   platform: Platform;
   onPlayPause?: () => void;
@@ -26,15 +27,14 @@ interface PlayerProps {
   onVolume?: (level: number) => void;
   /** The lyrics button: bring the source's own app forward (S6). */
   onLyrics?: () => void;
-  /** The companion (contract v7). Absent = off: no part is rendered. `shelf`: the theme's, if any (contract v10). */
+  /** The companion (M2 C2b). Absent = off: no part is rendered. `shelf`: T1's (M2 C5b). */
   companion?: { skin: Skin; palette: string; shelf?: ShelfDeclaration };
 }
 
 /**
- * Contract-compliant DOM (docs/THEME_CONTRACT.md). This is the ONE structure every
- * theme styles — `data-layout` picks pill/card/strip via CSS grid-template-areas,
- * not a different component tree, so a theme can rearrange parts without the app
- * needing three separate implementations to keep in sync.
+ * The player's DOM: the parts docs/HOME.md lists. This is the ONE structure; CSS grid
+ * places the parts (structure.css, then T1), so the arrangement can change without a
+ * second component tree to keep in sync.
  */
 export function Player({
   nowPlaying,
@@ -50,17 +50,17 @@ export function Player({
   companion,
 }: PlayerProps) {
   const { source, status, track, caps, error } = nowPlaying;
-  // data-hover = pointer is over the player (contract). Keyboard users get no data-hover, so a
-  // theme that reveals controls on hover must also reveal them on :focus-within.
+  // data-hover = pointer is over the player (docs/HOME.md). Keyboard users get no data-hover, so
+  // CSS that reveals controls on hover must also reveal them on :focus-within.
   const [hover, setHover] = useState(false);
   const progress = progressFraction(positionMs, track?.durationMs);
   const hasTrack = (status === "playing" || status === "paused" || status === "unavailable") && track;
 
-  // Client-side palette extraction (THEME_CONTRACT.md `--mp-art-*`; DECISIONS.md
+  // Client-side palette extraction (docs/HOME.md `--mp-art-*`; DECISIONS.md
   // 2026-09-22). Re-runs only when the artwork URL itself changes, not on every
   // position tick. `extractPaletteFromUrl` resolves to null on load failure or a
-  // tainted (cross-origin, no CORS) canvas — themes already require a fallback for
-  // when these vars are absent.
+  // tainted (cross-origin, no CORS) canvas — every use of these vars needs a
+  // fallback for when they're absent.
   const artworkUrl = track?.artwork;
   const [artPalette, setArtPalette] = useState<ArtPalette | null>(null);
   useEffect(() => {
@@ -122,7 +122,7 @@ export function Player({
 
         {hasTrack && track && (
           <>
-            {/* Same key-remount trick as .mp-meta below, so a theme's own artwork
+            {/* Same key-remount trick as .mp-meta below, so the artwork's own CSS
                 animation (e.g. T1's iris-wipe reveal, now that D10 permits
                 animating .mp-artwork) replays per track too — .mp-artwork is a
                 sibling of .mp-meta, not a child, so it needs its own key. */}
@@ -132,7 +132,7 @@ export function Player({
               <div className="mp-artwork" aria-hidden="true" key={`artwork::${track.title}::${track.artist}`} />
             )}
 
-            {/* key remounts on track change so themes can retrigger a CSS
+            {/* key remounts on track change so CSS can retrigger an
                 animation (e.g. T1's line-in) purely by transition/animation —
                 no JS-driven timing needed. */}
             <div className="mp-meta" key={`${track.title}::${track.artist}`}>
@@ -162,7 +162,7 @@ export function Player({
               <button className="mp-btn-next" type="button" aria-label={copy("next")} onClick={onNext}>
                 <NextIcon />
               </button>
-              {/* Contract v6: brings the source's own app forward, where its lyrics view is (S6). */}
+              {/* M1 R3b: brings the source's own app forward, where its lyrics view is (S6). */}
               {caps.lyrics && (
                 <button className="mp-btn-lyrics" type="button" aria-label={copy("lyrics")} onClick={onLyrics}>
                   <LyricsIcon />
@@ -198,7 +198,7 @@ export function Player({
 
         <div className="mp-source-badge">{copy("sourceBadge")}</div>
       </div>
-      {/* Contract v7: outside .mp-window, so no theme grid or clip reaches it. */}
+      {/* The pet (M2 C2b): outside .mp-window, so no grid or clip of the card's reaches it. */}
       {companion && (
         <CompanionLayer
           skin={companion.skin}

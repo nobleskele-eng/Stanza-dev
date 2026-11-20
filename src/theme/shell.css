@@ -1,18 +1,20 @@
-/* The one shell stylesheet (PLAN.md §4 "Customization layers", the S4 spike; docs/THEME_CONTRACT.md
-   "Layer order"). Every stylesheet the player uses goes into a named cascade layer, declared once,
-   here, before anything else loads, so the order can't depend on which file arrives first:
+/* The one shell stylesheet (the S4 spike, M3 L1; docs/HOME.md "The guard"). Every stylesheet the
+   player uses goes into a named cascade layer, declared once, here, before anything else loads, so
+   the order can't depend on which file arrives first:
 
    - guard: the D10/C13 locks, all `!important`. For important declarations the FIRST layer wins,
-     so nothing a theme or a user snippet writes, `!important` or not, can undo them.
-   - base:  the app's own CSS (page defaults, structure, companion, settings). Themes restyle it.
-   - theme: the first-party theme (T1 only since P1a); the runtime theme loader (M3) adds to this layer.
-   - user:  user snippets (M3), above the theme for ordinary declarations.
+     so nothing written later, `!important` or not, in a layer or unlayered, can undo them.
+   - base:  everything else, the app's own CSS: page defaults, structure, the pet, the settings
+     window, and T1 until the home replaces it (PLAN.md P3).
 
-   Layered, the order beats specificity: a theme rule wins over a base rule however specific the
-   base rule is. Anything left unlayered would beat every layer for ordinary declarations, so
-   nothing is (src/theme/shell.test.ts checks every .css file is imported here, once). */
+   Until P1c (2026-11-19) T1 sat in a `theme` layer above base, and a `user` layer for snippets came
+   last (PLAN.md D20 retired both). In base, T1 still beats structure.css where they meet: every T1
+   selector carries [data-layout][data-theme], so it is the more specific, and it is imported last.
 
-@layer guard, base, theme, user;
+   Anything left unlayered would beat every layer for ordinary declarations, so nothing is
+   (src/theme/shell.test.ts checks every .css file is imported here, once). */
+
+@layer guard, base;
 
 @import "./guard.css" layer(guard);
 
@@ -20,5 +22,4 @@
 @import "./structure.css" layer(base);
 @import "../companion/companion.css" layer(base);
 @import "../settings/settings.css" layer(base);
-
-@import "../../themes/t1-default/theme.css" layer(theme);
+@import "../../themes/t1-default/theme.css" layer(base);

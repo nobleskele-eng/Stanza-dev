@@ -1,40 +1,25 @@
-// A bundled theme's theme.json, as the app reads it (docs/THEME_CONTRACT.md "theme.json"). One theme is left, T1,
-// hard-wired until the home replaces it (PLAN.md D20, P3). Called variant.ts until P1b, when the variant model went:
-// what's left is the contract version, the manifest's type and the rule for a theme's shelf.
+// T1's theme.json, as the app reads it (docs/HOME.md "T1, the temporary face"). T1 is hard-wired until the home
+// replaces it (PLAN.md D20, P3). Called variant.ts until P1b, when the variant model went. Until P1c it also held the
+// contract's version (12 at the end; docs/THEME_CONTRACT.md is in git history, tag `themes-final`), which theme.json
+// repeated as `contract`: what's left is the manifest's type and the rule for its shelf.
 
 import type { Layout } from "../player/Player";
 
-// v2 (2026-09-22): added `data-theme` to Root so multiple themes sharing one layout
-// (T4 reuses `card`, same as T2) don't collide when their CSS is loaded together
-// (docs/THEME_CONTRACT.md, docs/DECISIONS.md). No part/attribute was renamed, only added.
-// v3 (2026-09-22): added `data-title`/`data-artist` to Root so a theme can read the
-// real track/artist text in a decorative pseudo-element (`content: attr(...)`), used
-// by T1's "Collage" layer. Also purely additive.
-// v4 (2026-09-23): opt-in animated effects — `data-fx-*` on Root, the `.mp-shapes` / `.mp-waveform`
-// parts, the simulated `--mp-beat` variable, and `effects` in variants. Purely additive.
-// v5 (2026-09-23): design round 2 (T5) — `data-fx-flow|morph|debris`, the `splitflap` text effect, `.mp-flow` /
-// `.mp-debris` parts, app-provided artwork filter ids, `--mp-flap-*` tokens, theme.json `fx`. Purely additive.
-// v6–v11: the lyrics button and the companion; their notes are in docs/THEME_CONTRACT.md's change list.
-// P1a (2026-11-18, no bump): the effects of v4/v5 are gone again, with `effects` and theme.json `fx` (PLAN.md D21).
-// P1b (2026-11-18, no bump): user themes, variants, `data-hide-<part>` and theme.json `controls` are gone (D20).
-export const CONTRACT_VERSION = 12;
-
-/** The fields of theme.json the app uses. */
+/** The fields of theme.json, all of which the app reads (src/theme/manifest.test.ts checks there are no others). */
 export interface ThemeManifest {
+  /** Shown as `data-theme`. */
   id: string;
-  /** Its name; first-party names are tracked in docs/COPY.md (src/theme/registry.test.ts). */
-  name: string;
-  contract: number;
+  /** Shown as `data-layout`. */
   layout: Layout;
-  /** Native window size in logical px (THEME_CONTRACT.md field table); the production window is set to it. */
+  /** Native window size in logical px, before the pet's margin; the production window is set to it. */
   window: { width: number; height: number };
-  /** Where the companion may stand inside the card (contract v10): `validateCompanion`'s rules. */
+  /** Where the companion may stand inside the card (M2 C5b): `validateCompanion`'s rules. */
   companion?: ThemeCompanion;
 }
 
 /**
- * A shelf inside the card for the companion (contract v10, M2 C5b): a line level with the base of the part named by
- * `beside`, from the card's `side` to that part. The app trims it to where the creature fits (measure.ts).
+ * A shelf inside the card for the companion (M2 C5b; docs/HOME.md "The shelf"): a line level with the base of the part
+ * named by `beside`, from the card's `side` to that part. The app trims it to where the creature fits (measure.ts).
  */
 export interface ShelfDeclaration {
   side: "left" | "right";
@@ -43,7 +28,7 @@ export interface ShelfDeclaration {
 export interface ThemeCompanion {
   shelf?: ShelfDeclaration;
 }
-/** Parts a shelf may stand beside: the card's own parts (THEME_CONTRACT.md "Parts"). */
+/** Parts a shelf may stand beside: the card's own grid items (docs/HOME.md "Parts"), the empty and error states aside. */
 export const SHELF_PARTS = [
   ".mp-artwork",
   ".mp-meta",
@@ -67,8 +52,8 @@ export interface Issue {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * Validates an untrusted theme.json `companion` field (contract v10). A shelf needs both a `side` (`left` or
- * `right`) and a `beside` from SHELF_PARTS; anything else drops the shelf and is reported.
+ * Validates a theme.json `companion` field (M2 C5b). A shelf needs both a `side` (`left` or `right`) and a `beside`
+ * from SHELF_PARTS; anything else drops the shelf and is reported.
  */
 export function validateCompanion(input: unknown, path = "companion"): { companion: ThemeCompanion; issues: Issue[] } {
   const issues: Issue[] = [];

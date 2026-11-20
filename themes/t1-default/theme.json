@@ -1,12 +1,6 @@
 {
   "id": "t1-default",
-  "name": "Default",
-  "author": "[NEEDS COPY]",
-  "version": "1.0.0",
-  "contract": 12,
   "layout": "card",
   "window": { "width": 340, "height": 600 },
-  "colorMode": "static",
-  "nativeEffect": "none",
   "companion": { "shelf": { "side": "left", "beside": ".mp-source-badge" } }
 }

@@ -4564,3 +4564,95 @@ one of the skin layers (PLAN.md §4b), so nothing structural changes.
     "nonsense report" test now starts from a saved non-default pet, so the fallback shows.
 - **Next:** P1c, the last of clearing the ground: THEME_CONTRACT.md becomes `docs/HOME.md`, the cascade layers and
   layouts shrink to what's left, and COPY.md's theme, effect, customizer and snippet slots go.
+
+## 2026-11-19 — P1c: the theme contract retired; docs/HOME.md lists the player's parts
+
+- **`docs/THEME_CONTRACT.md` → `docs/HOME.md`.** The new file is the short list PLAN.md asked for, in six sections:
+  Root (the attributes on `.mp-root`), the variables the app sets, Parts (with which parts exist in which state),
+  the pet's parts and what the player guarantees about them, the guard's rules, and T1's manifest. Whatever only
+  described the theme system went: the changelog, the theme tokens list, the layouts and their annotated examples,
+  Snippets, the icon motion's tunables and the freeze checklist. They're in git (tag `themes-final`).
+  - **A default taken:** HOME.md has no version. The contract's stopped being bumped at P0; HOME.md is internal (D22),
+    so a change just updates it in the same change (CLAUDE.md says so now). Say if you'd rather have one.
+  - **Doc tests.** Retired: `src/theme/contractDoc.test.ts` (the version and changelog, the list of removed names, the
+    theme.json field table, the custom-property scan) and `src/theme/registry.test.ts` (the theme names = COPY.md).
+    **Kept, pointed at HOME.md:** `e2e/contract.spec.ts`'s comparisons of the Root and Parts lists with the DOM, and
+    `shell.test.ts`'s check that the layer order is the one documented. A parts list nothing checks drifts, and these
+    two are what kept the old doc true. Say if you'd rather HOME.md had no checks.
+- **Cascade layers: `guard, base, theme, user` → `guard, base`.** The `user` layer never held anything (snippets were
+  never built); T1 left `theme` for `base`, the last thing in it. In `base`, T1 still wins wherever it meets
+  structure.css: every one of T1's 38 selectors carries `[data-layout="card"][data-theme="t1-default"]`, so it is
+  at least one attribute more specific than any structure.css rule it competes with, and it's imported last.
+  - e2e: the `!important` attacks from "a theme" and "a user snippet" became one from the app's own layer (`base`);
+    the unlayered and unknown-layer attacks stay. "User beats theme beats base" retired with those layers.
+    `shell.test.ts` checks the guard is in `guard`, everything else in `base`, and T1 imported last.
+- **Layouts: `pill` and `strip` gone** from structure.css and the `Layout` type (now `"card"`). The dev harness has no
+  `?layout=` or `?theme=` any more: it always renders T1, and its full page lost its one-radio theme picker. The copy,
+  focus and palette specs used to open the unstyled `strip` layout, so they ran on a player no theme drew; they run on
+  T1 now. The focus spec thereby checks T1's own buttons for the first time (they pass).
+- **theme.json** keeps `id`, `layout`, `window` and `companion`, all of which the app reads. `contract`, `name`,
+  `author`, `version`, `colorMode` and `nativeEffect` went, with `CONTRACT_VERSION` (`manifest.ts`). `manifest.test.ts`
+  checks those four are the only fields.
+- **Kept on purpose:**
+  - `data-layout` and `data-theme`. T1's selectors need them, for the specificity above. They go with T1 in P3.
+  - The `themes/t1-default` folder, and `registry.ts`'s `MANIFESTS` and `DEFAULT_THEME`: P3 replaces all of it.
+  - "contract vN" labels in test titles, comments and COMPANION.md, each next to its slice name. They're history now.
+- **Leftovers removed with it:** T1's rules for `data-hide-title` and `data-hide-artist` (dead since P1b);
+  structure.css's two icon variables, `--mp-icon-press-scale` and `--mp-icon-idle-anim`, which only a theme could set
+  and none did (their defaults are written in place); the production spec's fake IPC log recording the theme on screen
+  at each call (for P1a's theme switch tests, gone in P1b).
+- **COPY.md:** 27 of its 66 empty slots went: theme failed to load, the customizer labels, the effects section with
+  its 13 labels, options and note, the contrast warning, the variant, snippet and theme-package import errors, the
+  "Reset appearance" tray item, and the settings window's themes section title, open-themes-folder button and four
+  reset strings. So did the five placeholder theme names (T1's "Default" included: nothing showed it since P1b).
+  PLAN.md had guessed "about 28 of the 68". The tagline's draft still says "themeable": that slot is yours
+  (PLAN.md §10 #3).
+- **CLAUDE.md:** Contracts names HOME.md; Direction says P1 removed the theme system; the artwork rule says "the
+  player's CSS may", not "theme-authorable", and counts the pet as an interactive control.
+- **Proof that nothing looks different** (a scratchpad script, not kept): every element's and `::before`/`::after`'s
+  full computed style, plus every element's attributes, served from a copy of the last commit and from the working
+  tree side by side, in Chromium and WebKit. 21 fixtures × plain, hover, keyboard focus and reduced motion, plus the
+  dev harness's full page (the player's subtree, since the page lost its theme picker) and the production bundle
+  (idle, the pet on and asleep). **176 pages, 14,208 element styles: all identical.**
+- **Bundle** (`npm run build`; before = the last commit, rebuilt in place):
+  - main JS 339.91 → 337.72 kB (gzip 98.67 → 97.96): the bundle embeds COPY.md, which is shorter;
+  - CSS 12.55 → 10.89 kB (gzip 3.04 → 2.82).
+- **Tests** (before = P1b's run, the same code until this slice):
+  - `tsc` clean.
+  - Vitest 506 → **502** (22 → 20 files): the five retired doc tests out, `shell.test.ts`'s "T1 imported last" in.
+  - `cargo test` 17 → **17** (one Rust comment changed).
+  - Playwright, Chromium + WebKit: 344 → 338 listed. Compared title by title with the last commit's list: per engine,
+    the theme and user-snippet attacks, "user beats theme beats base" and the contract-version test went; the attack
+    from `base` came; the window test lost "and is filled by the largest one" from its title (T1 was always exempt
+    from that half). **329 passed, 9 skipped, 0 failed** (5.5 minutes, first run). The 9 skips are the same WebKit
+    ones as before, by design: four in `companion-brain.spec.ts` and five Chromium-only time-lapses.
+  - `npm run tauri build -- --no-bundle`: OK, no warnings, check-fixtures-excluded OK.
+- **Real exe (ran).** Your window-state file and Stanza's whole storage folder (`EBWebView\Default\Local
+  Storage\leveldb`) were backed up as files first, before any launch. Your storage hadn't been written since P1b's
+  check, so the carry-over of your saved pet was still waiting for your own first launch, and any launch does it:
+  restoring the files afterwards was the only way to leave that to you. Spotify wasn't running, so nothing of yours
+  played or showed; nothing was pressed or clicked, and the cursor never moved.
+  - **The P1b build first, as the baseline.** Its launch did the carry-over (your pet: off). The probe switched the
+    pet on through its key and reloaded. It found one stylesheet with the layers `guard`, `base`, `theme` and an empty
+    `user`; T1's look computed (the card, its grid of seven rows, the badge, the empty state, the Collage's `::before`);
+    the guard holding against `!important` from `base`, unlayered CSS and an unknown layer, each with an unguarded
+    canary that did take effect; and the pet asleep on the top for 30 s: 115 samples, not one change, every one inside
+    the window and over no part. No console errors, no window drags (so you didn't move it meanwhile).
+  - **The P1c build:** the same probe gave the same values for every one of those, the window included (404 × 664 at
+    the same spot). The only differences: the layers are `guard` and `base`, and the pet's key started out on (left so
+    by the first run).
+  - **Put back:** all six storage files byte for byte (SHA-256 checked against the backup), with Stanza closed and its
+    WebView2 gone. The window-state file never changed (same hash), since the window didn't move. Stanza is closed.
+  - Not seen: the pet while music plays (Spotify was off). The e2e covers it, and this slice changes no JS the pet
+    runs.
+- **Surprises:**
+  - COPY.md's Companion section still opens with "Nothing reads these yet", wrong since M3 L4a: the settings window
+    reads the species, palette and accessory names. It's a note, not a slot, and not a theme one: left for when you
+    write the pet's copy.
+  - README.md still describes "a themeable desktop mini player". It's P6's (README), so it's left.
+  - My first wait for the exe's debug port gave up, though the port was there moments later. It listens on 127.0.0.1
+    only, and I had asked `localhost` with a 1 s timeout: probably spent trying `::1` first. Asked at 127.0.0.1, the
+    second launch answered within a second.
+- **P1 is done.** The ground is clear: one player, T1 as its temporary face, the pet on it, and a short parts list.
+- **Next:** P2, the two spikes (P2a loudness needs your OK to have Spotify playing, and your answer on reading its
+  loudness at all, §10 #12), or P3's design round (it waits for your 3–5 references, §10 #11).

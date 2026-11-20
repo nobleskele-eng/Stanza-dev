@@ -1,6 +1,6 @@
 // Keyboard seek (PLAN.md §5, M1 R2): while the player's window has focus, ←/→ move 5 s back or
-// forward. There is no visible seek control: the v1 contract has none (THEME_CONTRACT.md "Not in
-// v1"), and T1's progress ring sits around the artwork, where no control may go.
+// forward. There is no visible seek control (docs/HOME.md "Not built"), and T1's progress ring
+// sits around the artwork, where no control may go.
 import { interpolatePositionMs } from "../store/playerStore";
 import type { NowPlaying } from "../types/player";
 

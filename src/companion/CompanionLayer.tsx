@@ -4,7 +4,7 @@
 // move (the card's height changes with its state, T3 reveals its controls on hover), so the pet rides a moving edge.
 // The window's margin on every side (App.tsx) is the room it climbs and hangs in. The pet takes the pointer (C4b): it
 // can be clicked, and carried over the card and its margin, but never over the artwork, which it's told to avoid. A
-// theme can give it a shelf inside the card (C5b, contract v10): the layer measures where, from the part it's beside.
+// theme can give it a shelf inside the card (C5b; T1 does): the layer measures where, from the part it's beside.
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { hashString } from "./hash";
 import type { ShelfDeclaration } from "../theme/manifest";

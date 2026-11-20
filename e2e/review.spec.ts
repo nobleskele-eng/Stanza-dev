@@ -7,16 +7,15 @@ import { fixtures } from "../dev/fixtures/nowPlaying";
 test.use({ deviceScaleFactor: 2 });
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const url = (fixture: string, layout = "card", theme = "t1-default") =>
-  `/?fixture=${encodeURIComponent(fixture)}&layout=${layout}&theme=${theme}`;
+const url = (fixture: string) => `/?fixture=${encodeURIComponent(fixture)}`;
 
-// One entry per bundled theme: T1 only since P1a (PLAN.md D20).
-const THEMES = [{ id: "card-t1", themeId: "t1-default", layout: "card" }];
+// T1, the one theme left (PLAN.md D20). The id names the images, which scripts/review-sheet.mjs groups by.
+const THEMES = [{ id: "card-t1" }];
 
-for (const { id, themeId, layout } of THEMES) {
+for (const { id } of THEMES) {
   for (const name of Object.keys(fixtures)) {
     test(`review image: ${id} — ${name}`, async ({ page }, testInfo) => {
-      await page.goto(url(name, layout, themeId));
+      await page.goto(url(name));
       const cell = page.getByTestId("matrix-cell");
       await expect(cell).toBeVisible();
       await cell.screenshot({
@@ -29,8 +28,8 @@ for (const { id, themeId, layout } of THEMES) {
 
 test("review images: layouts, hover, keyboard focus", async ({ page }, testInfo) => {
   const out = (n: string) => `e2e/review/${testInfo.project.name}/${n}.png`;
-  for (const { id, layout, themeId } of THEMES) {
-    await page.goto(url("typical / all caps", layout, themeId));
+  for (const { id } of THEMES) {
+    await page.goto(url("typical / all caps"));
     await page.getByTestId("matrix-cell").screenshot({ path: out(`layout--${id}`), animations: "disabled" });
   }
   await page.goto(url("typical / all caps"));

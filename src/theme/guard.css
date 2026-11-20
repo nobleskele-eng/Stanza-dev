@@ -1,9 +1,9 @@
-/* Guard layer (docs/THEME_CONTRACT.md, D10/C3). src/theme/shell.css loads this into
+/* Guard layer (docs/HOME.md "The guard", D10/C3). src/theme/shell.css loads this into
    `@layer guard`, the first layer, and everything here is `!important`: for important
-   declarations the first layer wins (the cascade rule the S4 spike confirmed), so no
-   theme, user snippet or unlayered stylesheet can undo these, `!important` or not.
-   Tested in e2e/contract.spec.ts against ordinary and `!important` attacks (M3 L1);
-   src/theme/shell.test.ts checks every declaration here stays `!important`. */
+   declarations the first layer wins (the cascade rule the S4 spike confirmed), so nothing
+   else, the app's own CSS, a layer added later or an unlayered stylesheet, can undo these,
+   `!important` or not. Tested in e2e/contract.spec.ts against ordinary and `!important`
+   attacks (M3 L1); src/theme/shell.test.ts checks every declaration here stays `!important`. */
 
 .mp-source-badge {
   display: block !important;
@@ -11,8 +11,8 @@
   opacity: 1 !important;
 }
 
-/* Artwork guard, narrowed 2026-09-22 (D10 relaxed — docs/DECISIONS.md). Themes may
-   now crop (border-radius/clip-path), filter (blur/duotone/etc.) and animate the
+/* Artwork guard, narrowed 2026-09-22 (D10 relaxed — docs/DECISIONS.md). The player's
+   CSS may crop (border-radius/clip-path), filter (blur/duotone/etc.) and animate the
    artwork; interactive controls may still never sit on/over it (enforced by
    e2e/contract.spec.ts's bounding-box overlap check, not a CSS property here).
    Still locked: transparency, transform, masking, blending. */

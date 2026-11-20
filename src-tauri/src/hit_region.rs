@@ -1,6 +1,6 @@
 // Click-through for the transparent part of the window (docs/DECISIONS.md, Slice 3).
 //
-// The native window is sized for the theme's largest state (THEME_CONTRACT.md `window`), so most
+// The native window is sized for the player's largest state (docs/HOME.md, T1's `window`), so most
 // of it is usually transparent, but a window takes clicks over its whole rectangle. The frontend
 // reports the player's box; this thread polls the cursor and makes the window ignore the mouse
 // (on Windows tao sets WS_EX_TRANSPARENT | WS_EX_LAYERED) only while the cursor is outside that
