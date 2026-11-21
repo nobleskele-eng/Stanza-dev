@@ -5075,4 +5075,12 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
 - **Not in any option:** dancing in time. That needs the beat tracker, a later B2 step.
 - **Checked:** Playwright rendered the page at desktop and phone widths, light and dark: no console errors, no sideways
   scroll. One pass of fixes for the timeline's labels at phone width.
-- **Waiting for:** your pick.
+- **Your pick (2026-11-20): all four, A, B, C and D.** In your words: "i want A B C D lets be ambitious, i dont have a
+  set launch day so i dont care how long it takes to make". Nothing was built that day ("save this dont build today").
+  - **How the four combine** is the first thing B2a settles with you. As the sheet left it:
+    - loud takes C's outline, replacing A's "as today";
+    - medium is A's calmer pet, on the top;
+    - quiet is A's stillness, on C's shelf (or the top), in D's listening pose;
+    - B's reactions come on top of all of it;
+    - muted, it dozes.
+  - D is new art. It starts with your references, then one creature drawn for your review, then the other two.
