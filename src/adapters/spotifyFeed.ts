@@ -36,7 +36,10 @@ export interface SpotifyVolume {
 
 /** Wire format of Rust's `SpotifyLoudness` (B2): what the pet hears, from the peak meter of Spotify's own audio session. */
 export interface SpotifyLoudness {
-  /** The meter is read: the pet is on (`spotify_set_listening`) and Spotify plays. */
+  /**
+   * The meter is read and gives a level: the pet is on (`spotify_set_listening`), Spotify plays, and a level has held
+   * since listening began (B2b: the first moment of listening has none, which isn't silence).
+   */
   listening: boolean;
   /** Always "silent" while not listening. */
   level: Loudness;

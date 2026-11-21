@@ -91,7 +91,8 @@ pub struct SpotifyVolume {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpotifyLoudness {
-    /// The meter is being read: the frontend asked (the pet is on) and Spotify plays.
+    /// The meter is being read and gives a level: the frontend asked (the pet is on), Spotify plays, and a level has
+    /// held since listening began (B2b: before that there is none, which isn't silence).
     pub listening: bool,
     /// Silent whenever it isn't listening.
     pub level: Level,

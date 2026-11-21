@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { fixtures } from "../dev/fixtures/nowPlaying";
-import type { SpotifyState, SpotifyVolume } from "../src/adapters/spotifyFeed";
+import type { SpotifyLoudness, SpotifyState, SpotifyVolume } from "../src/adapters/spotifyFeed";
+import type { Loudness } from "../src/types/player";
 import { artPixelPx, spriteBoxPx } from "../src/companion/pixel";
 
 // The companion in the production player (PLAN.md §4b, M2 C2b; docs/HOME.md "The pet"). The production
@@ -854,9 +855,86 @@ test(`under reduced motion the pet holds a still pose while the music plays, ${t
     w.petChanges = 0;
     new MutationObserver(() => w.petChanges++).observe(document.querySelector(".mp-companion")!, { attributes: true, childList: true, subtree: true });
   });
-  for (let i = 0; i < 4; i++) {
+  // Whatever it hears (B2b): a level changes nothing under reduced motion.
+  for (const level of ["loud", "medium", "quiet", "loud"] as const) {
+    await hear(page, level);
     await page.clock.runFor(30_000);
     await settle(page);
   }
   expect(await page.evaluate(() => (window as unknown as { petChanges: number }).petChanges)).toBe(0);
 });
+
+// What the pet hears (B2b): the level Rust sends (`spotify:loudness`, B2) goes through the app (the adapter, the
+// store, the player) to the pet's brain, which lives by it (B2a: brain.ts `TEMPERS`). The brain's own behaviour is
+// simulated by the hour in brain.test.ts and run in the lab (companion-hearing.spec.ts); here it's the production
+// player on T1's card, every step checked as in the time-lapses above.
+
+/** Rust's loudness report as an app event: a level it hears, or (null) none, as when it isn't listening. */
+const hear = async (page: Page, level: Loudness | null) => {
+  const report: SpotifyLoudness = { listening: level !== null, level: level ?? "silent" };
+  await page.evaluate((r) => (window as unknown as { __emit: (e: string, p: unknown) => void }).__emit("spotify:loudness", r), report);
+  await settle(page);
+};
+
+test("hearing (B2b): muted while it plays, it dozes off a few seconds later; hearing music, it wakes; with no level it lives as before", async ({ page }) => {
+  test.setTimeout(60_000);
+  const run = await timeLapse(page, "t1-default", "pilcrow");
+  let s = await run.step();
+  expect(s.surface, "on the top to begin with").toBe("top");
+  expect(["idle", "walk", "sit"], "awake").toContain(s.state);
+  await hear(page, "silent"); // Spotify muted, or at zero: what plays can't be heard
+  s = await run.step(2500);
+  expect(s.state, "not at once: a moment's mute doesn't send it to sleep").not.toBe("sleep");
+  s = await run.step(1000);
+  expect(s.state, "dozed off").toBe("sleep");
+  await hear(page, "medium");
+  s = await run.step(100);
+  expect(s.state, "it hears the music again").toBe("wake");
+  await run.step(3000);
+  // Muted again, then Rust stops reporting a level (as in the moment after play is pressed, before one has held):
+  // with no level it lives as it did before it could hear, awake while the music plays.
+  await hear(page, "silent");
+  s = await run.step(3500);
+  expect(s.state).toBe("sleep");
+  await hear(page, null);
+  s = await run.step(100);
+  expect(s.state, "no level: awake, as before").toBe("wake");
+  // Paused with a level still standing: the player passes none, and it falls asleep as it does when paused. (At once,
+  // while it's still waking on the top: loud, a few seconds could take it round a corner, where it would hold still.)
+  await hear(page, "loud");
+  await run.pause();
+  s = await run.step(4000);
+  expect(`${s.surface}/${s.state}`, "paused").toBe("top/sleep");
+});
+
+/** How long the quiet trip to T1's shelf may take: T1's tall card and the change budget (DECISIONS.md, B2b). */
+const TRIP_MS: Record<string, number> = { pilcrow: 4 * 60_000, bookworm: 4 * 60_000, cassette: 4 * 60_000, "test-dummy": 8 * 60_000 };
+
+for (const skin of SKIN_IDS)
+  test(`hearing on T1 × ${skin} (B2b): quiet, it goes to T1's shelf and sits there; loud, it perks up and goes out again; every step inside the window and over no part`, async ({ page, browserName }) => {
+    // Engine-independent (where it goes is the brain's arithmetic, checked against what's drawn); the test above runs
+    // the app's part in both engines.
+    test.skip(browserName === "webkit", "engine-independent time-lapse; Chromium covers it");
+    test.setTimeout(300_000);
+    const run = await timeLapse(page, "t1-default", skin);
+    await hear(page, "quiet");
+    let s = await run.step();
+    const most = TRIP_MS[skin] ?? 4 * 60_000;
+    while (!(s.surface === "shelf" && s.state === "sit") && run.elapsed() < most) s = await run.step();
+    expect(`${s.surface}/${s.state}`, `settled on the shelf within ${most / 60_000} minutes`).toBe("shelf/sit");
+    const trip = run.elapsed();
+    console.log(`B2b trip, ${skin}: on the shelf, sitting, after ${(trip / 1000).toFixed(0)} s`);
+    expect([...run.seen].filter((k) => !/^(top|left|shelf)\//.test(k)), "the way there: along the top, down the left side, in").toEqual([]);
+    // Settled: two minutes of its sit, and nothing else.
+    for (let n = 0; n < 24; n++) {
+      s = await run.step(5000);
+      expect(`${s.surface}/${s.state}`, `settled, ${n * 5} s on`).toBe("shelf/sit");
+    }
+    // Rising into loud: it perks up (B2a, option B), then, loud, it goes out round the card again.
+    await hear(page, "loud");
+    s = await run.step(40);
+    expect(`${s.surface}/${s.state}`, "it perks up where it is").toBe("shelf/react");
+    const out = run.elapsed();
+    while (s.surface === "shelf" && run.elapsed() - out < 5 * 60_000) s = await run.step();
+    expect(s.surface, "loud, it leaves the shelf within 5 minutes").not.toBe("shelf");
+  });

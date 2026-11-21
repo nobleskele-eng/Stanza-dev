@@ -43,7 +43,10 @@ export interface NowPlaying {
   positionMs: number;
   positionUpdatedAt: number; // epoch ms, for interpolation (C10)
   volume?: number; // 0–1, the source's own level; present when caps.volume
-  /** Present while the source's output is measured: Spotify on Windows, playing, with the pet on (B2). */
+  /**
+   * Present while the source's output is measured: Spotify on Windows, playing, with the pet on (B2), once a level has
+   * held (B2b). The pet lives by it (brain.ts).
+   */
   loudness?: Loudness;
   caps: Capabilities;
   error?: PlayerError;

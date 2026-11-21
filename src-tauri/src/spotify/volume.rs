@@ -10,6 +10,8 @@
 // `hearing::Ear`. The meter reads before every volume and mute (the P2a spike, DECISIONS.md
 // 2026-11-20), so a session muted or at zero, or on a device muted or at zero, counts as silence:
 // that is read once a second, with the level. Not listening, it waits a second between checks, as before.
+// Until a level has held since listening began, there is none to send (B2b): it isn't listening yet
+// as far as the pet knows. Nothing to read at all (no session) is silence after a moment (B2b).
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -25,7 +27,7 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
 };
 
-use super::hearing::{audible, Ear};
+use super::hearing::{audible, meters, Ear, Meters};
 use super::process::process_path;
 use super::{
     is_spotify_exe, round_level, Spotify, SpotifyLoudness, SpotifyVolume, VolumeMsg,
@@ -139,12 +141,10 @@ impl Worker {
         let hearing = self.hearing();
         if hearing {
             let now_ms = self.started.elapsed().as_millis() as i64;
-            match self.peak() {
-                Some(peak) => self.ear.hear(now_ms, peak),
-                None => self.ear.deaf(),
-            };
+            let meters = self.read_meters();
+            self.ear.take(now_ms, meters);
         } else {
-            self.ear.deaf();
+            self.ear.stop();
         }
         self.publish_loudness(hearing);
     }
@@ -190,14 +190,19 @@ impl Worker {
         }
     }
 
-    /// The loudest meter among the sessions that can be heard; None if none can, or none has a meter.
-    fn peak(&self) -> Option<f32> {
-        self.sessions
-            .iter()
-            .filter(|s| s.audible)
-            .filter_map(|s| s.meter.as_ref())
-            .filter_map(|m| unsafe { m.GetPeakValue() }.ok())
-            .reduce(f32::max)
+    /// One look at the meters: the loudest of the sessions that can be heard, or why there's no read (`Meters`). A
+    /// session that can't be heard isn't read at all (its meter would still read the music).
+    fn read_meters(&self) -> Meters {
+        meters(self.sessions.iter().map(|s| {
+            let read = if s.audible {
+                s.meter
+                    .as_ref()
+                    .and_then(|m| unsafe { m.GetPeakValue() }.ok())
+            } else {
+                None
+            };
+            (s.audible, read)
+        }))
     }
 
     /// Sets every Spotify session (they normally share one level). True if any took it.
@@ -225,10 +230,13 @@ impl Worker {
     }
 
     /// Only changes are sent: a level lasts seconds (`hearing.rs`), and listening starts and stops with playback.
-    fn publish_loudness(&mut self, listening: bool) {
+    /// Until a level has held since listening began there is none (B2b), so as far as the pet knows it isn't
+    /// listening yet: that moment isn't silence.
+    fn publish_loudness(&mut self, hearing: bool) {
+        let level = self.ear.level();
         let next = SpotifyLoudness {
-            listening,
-            level: self.ear.level(),
+            listening: hearing && level.is_some(),
+            level: level.unwrap_or_default(),
         };
         if self.published_loudness == Some(next) {
             return;

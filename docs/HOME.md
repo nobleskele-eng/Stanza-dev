@@ -125,9 +125,12 @@ What the player guarantees:
   the top, the shelf or the bottom edge (sliding off the artwork), or grabs a side.
 - **It takes the pointer:** a click makes it react, a drag picks it up. Its box is part of the window's hit region.
 - **Dressed**, it keeps every rule. Climbing a side, a hat may stick up past the card's top, into the margin.
-- **Today it follows playback only** (playing, paused, a new track; PLAN.md §4d adds more). While the music is off it
-  falls asleep on the top or the shelf, and holds still on a side or under the bottom. Under reduced motion it holds
-  still poses on the top.
+- **It follows the music** (PLAN.md §4d): playback (playing, paused, a new track) and, since B2b, how loud Spotify's
+  own output is, while it plays and the pet is on. Loud, it roams the whole outline; medium, it keeps calmly to the
+  floor it's on; quiet, it heads for the shelf (the top without one) and sits there; muted, or playing where this PC
+  can't hear it, it dozes. It perks up as the music rises into loud and sits down as it drops to quiet, at most once
+  in 20 s. While the music is off it falls asleep on the top or the shelf, and holds still on a side or under the
+  bottom. Under reduced motion it holds still poses on the top, whatever it hears.
 - Nothing else styles, hides or moves these parts.
 
 ### The shelf

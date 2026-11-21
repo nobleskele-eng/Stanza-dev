@@ -49,7 +49,7 @@ export function Player({
   onLyrics,
   companion,
 }: PlayerProps) {
-  const { source, status, track, caps, error } = nowPlaying;
+  const { source, status, track, caps, error, loudness } = nowPlaying;
   // data-hover = pointer is over the player (docs/HOME.md). Keyboard users get no data-hover, so
   // CSS that reveals controls on hover must also reveal them on :focus-within.
   const [hover, setHover] = useState(false);
@@ -205,6 +205,8 @@ export function Player({
           palette={companion.palette}
           shelf={companion.shelf}
           playing={status === "playing"}
+          // What it hears (B2b): there only while the music plays and a level is known (B2).
+          loudness={status === "playing" ? loudness : undefined}
           trackKey={track ? `${track.title}::${track.artist}` : ""}
           windowRef={windowRef}
         />

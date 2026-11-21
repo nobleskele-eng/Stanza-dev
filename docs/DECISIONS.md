@@ -5199,3 +5199,82 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
     trip to the shelf after loud music.
   - **D, the listening pose:** it starts with 1–3 references of yours (a game, a drawing, an animal: anything that
     looks like listening to you).
+- **Your pick (2026-11-21): "B2b next".**
+
+## 2026-11-21 — B2b: the player hears (the level reaches the pet); the real-exe check waits
+
+- **Your calls today:**
+  - **"Dozes"**, to "sometimes Spotify says it's playing but Stanza can't hear anything on this PC. The main case is
+    probably your music playing on your phone or a speaker through Spotify Connect (untested: it would need your
+    phone). What should the pet do then?" The other choice, my recommendation, was "Carries on as before".
+  - **"Not today"**, to the check in the real app with about 10 minutes of your music. So nothing ran in the real exe
+    this time: that check, the last part of B2b's gate, is open.
+- **What changed:**
+  - **The player passes the level to the pet** (`Player.tsx` to `CompanionLayer` to `Companion`), only while the
+    music plays. With the pet on and Spotify playing, it lives by what it hears: B2a's tempers (loud round the card,
+    medium calm on its floor, quiet off to the shelf and sitting there, muted dozing) and B's reactions.
+  - **Rust: the first moment of listening isn't silence.** The ear started every listening (every press of play) at
+    silent and reported that until a level had held, about a second. B2 step 1 had no use for the level, so it didn't
+    show. With the pet using it, play would have woken the pet, the false silence put it back to sleep, and the real
+    level woken it again, all within ~2 s. Now there is no level until one has held (`Ear::level()` is an `Option`),
+    and Rust reports `listening: false` until then, so for that second the pet lives as before. Stopping (a pause, the
+    pet off) forgets the level rather than setting it to silent.
+  - **Rust: muted and nothing to read are told apart** (`hearing::meters`):
+    - Muted: every one of Spotify's sessions muted or at zero (it, or its device). Silent at once, as before.
+    - Nothing to read: no session, or no meter that answers. Your call: that's silence too, so the pet dozes. But
+      only once it has lasted a hold (1 s): the first moment of play, before Spotify's new session is found (the
+      list is rescanned once a second), isn't taken for it. Before, both were silent at once.
+    - A session that's there but plays nothing (the local one, if Spotify plays elsewhere) reads 0, which is silence
+      through the usual window and hold (~2.5 s): the pet dozes then too, as you picked.
+  - **Not verified:** whether Windows' media controls show Spotify Connect playback as playing at all. If they don't,
+    Stanza shows it paused and the pet sleeps anyway.
+- **The quiet trip on T1 is long.** T1's card is tall: its left side is 267 art px, and the shelf's door is 253 px
+  down it. Simulated on T1's exact layout (captured from the production player at 100%), 30 seeds each:
+
+  | | Quiet from the start | After 2–5 minutes of loud |
+  |---|---|---|
+  | pilcrow, bookworm, cassette | median 102–103 s, longest 139–140 s | median 112–123 s, 9 in 10 within 239–248 s, longest 259–268 s |
+  | test dummy (1 px a step) | median 225 s, longest 279 s | median 208 s, longest 470 s |
+
+  - The e2e's own seeds, quiet from the start: pilcrow 94 s, bookworm 129 s, cassette 130 s, test dummy 222 s.
+  - Your quiet passages lasted ~31 s (P2a). On T1 it will mostly still be on its way home when the music lifts: it
+    turns back to wandering then, as a new level changes its next choice.
+  - **Why:** every step of a walk or a climb is a visible change, and the budget caps those at 90 a minute. At 2 art
+    px a step that's 180 px a minute, and the way home is up to ~390 px.
+  - **What would change it**, your call when it matters:
+    - A shelf nearer the top: the home's design round (P3) places the perches, and T1 is temporary.
+    - Longer strides: new art.
+    - A bigger allowance than 1% of a core.
+    - **Not the budget in milliseconds,** which B2a's entry said would shorten the trip. A step costs ~5.4 ms (P2b), so
+      1% of a core allows ~110 steps a minute: ~20% more than today, or fewer if a walk frame costs a frame swap and
+      a step. That correction stands until a walk frame is measured.
+- **Tests:**
+  - `cargo test`: 30 passed (27 before). `hearing.rs`: nothing known at first; stopping forgets the level; nothing to
+    read is silence after a hold, and a read in time cancels the wait; muted is silent at once (it replaces "deaf");
+    the meters' summary (a muted session's read never counts).
+  - e2e `companion-player.spec.ts`, 5 new, in the production player with a fake Tauri that sends `spotify:loudness`:
+    - both engines: muted, it dozes 3 s later; medium, it wakes; `listening: false` (no level), as before; paused with
+      a level still standing, asleep;
+    - each creature on T1, Chromium: quiet from the start, it goes along the top and down the left side to T1's shelf
+      and sits there, every step inside the window and over no part; two minutes of its sit and nothing else; loud,
+      it perks up on the shelf, then leaves it.
+  - The reduced-motion test also sends loud, medium and quiet now: still no change.
+- **Docs:** HOME.md said the pet follows playback only; it now says what it follows. No part, attribute or variable
+  changed.
+- **Checks run (Windows):**
+  - `cargo test`: 30 passed. `cargo clippy --all-targets -- -D warnings`: clean. `cargo fmt --check`: clean, after
+    `cargo fmt` rewrapped two of the new tests' asserts.
+  - `npx tsc --noEmit`: clean. `npx vitest run`: 525 passed (no new frontend unit tests: the e2e covers the wiring).
+  - Playwright, Chromium and WebKit: 347 passed, 15 skipped (341 and 11 before; the 4 new skips are the T1 trips in
+    WebKit).
+  - `npm run build` with the fixtures check: OK. `npm run tauri build -- --no-bundle`: built
+    `src-tauri/target/release/stanza.exe` (your Stanza wasn't running).
+- **Not run:** the real exe with your music (your "Not today"). It's what's left of B2b's gate (PLAN.md §4d): what the
+  pet does with your music, and the CPU with music playing, which has never been measured with the pet on. The
+  release exe is rebuilt. Your saved pet was off on 2026-11-20; while it's off nothing listens, so nothing changes for
+  you until you turn it on.
+- **Next, your pick:**
+  - **The real-app check** whenever you have ~10 minutes of music to play: I ask you to press play, and only read.
+  - **D, the listening pose:** 1–3 references of yours first.
+  - **P3, the home:** 3–5 references of yours first. It also decides where the shelf is, so how long the trip home
+    takes.
