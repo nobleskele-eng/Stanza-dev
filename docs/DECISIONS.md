@@ -4875,3 +4875,93 @@ rule: `scripts/spikes/p2a-meter/` (Rust), `scripts/spikes/p2a-analyze.mjs`, `scr
 - **Next:** P2a part 2, with your music: the `spotify` mode while you play a handful of tracks (it only reads),
   with the playback status and position added, scored as numbers, never titles. It needs your OK, and your answer
   on reading Spotify's loudness at all (PLAN.md §10 #12).
+
+## 2026-11-20 — P2a spike, part 2: the meter with your music (branch `spike/p2a-loudness`)
+
+The recordings, the analysis script and its results stay on the branch (commits `008ac30` and `a31fc90`, not
+merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`, from `scripts/spikes/p2a-music.mjs`.
+- **Your OK:** "Yes, part 2 next", to "OK to read Spotify's loudness while you play music, for P2a part 2?", then
+  "Yes, record now". That answers PLAN.md §10 #12 for the spike.
+- **The recording** (the probe's `music` mode; it only reads):
+  - Spotify's session meter 50 times a second, with its playback status, position and length from GSMTC 4 times a
+    second. It waited for you to play, and stopped after 12 minutes of playing.
+  - 36,551 reads over 12 min 11 s: 720 s playing, through 4 tracks (two whole, the end of one, the start of
+    another), and one pause of 11.2 s. No seek: Spotify's timeline shows none.
+  - Tracks are numbered in the order they first played. No title or artist was written down: the probe kept them in
+    memory only, to tell the tracks apart.
+  - One device throughout, your default output. Spotify at 100%, not muted; the master at 56%.
+  - **A first run caught nothing:** 15 minutes with Spotify paused, so the recorder now counts playing time
+    (`--play-seconds`), not the clock. Its 44,918 reads were all exactly 0.
+- **Results:**
+  1. **Silent when paused.** Timed against Spotify's own times for the pause and the resume (GSMTC's
+     `LastUpdatedTime`), not the probe's 4-a-second read of them:
+     - Spotify fades the sound out over ~0.3 s. The meter follows the fade and reads 0 from 0.11 s after Spotify's
+       pause time. The session went inactive 9 ms before it, and stayed listed.
+     - From 0.5 s into the pause until the resume: 533 reads, 532 of them exactly 0. The other was the resume's
+       first sound (0.0002), 12 ms before Spotify's own time for it.
+     - On the resume the same session went active, and the meter heard sound, 12 ms before Spotify's time. It
+       reached half the level 0.19 s after it (Spotify fades in too).
+     - So the meter marks a pause or a resume within ~10 ms of Spotify, ahead of a 4-a-second read of GSMTC (which
+       saw them 0.19 s and 0.07 s late here).
+  2. **It follows loud and quiet passages.** While Spotify played, none of the 35,993 reads was 0. Per track, in
+     dBFS:
+
+     | Track | Heard | Median | Quietest 5 s | Loudest 5 s | Dip within 2 s |
+     |---|---|---|---|---|---|
+     | 0 | its last 91 s (of 173) | −6.0 | −8.3 | −5.8 | 35% |
+     | 1 | all 257 s | −9.4 | −30.1 | −5.2 | 55% |
+     | 2 | all 221 s | −6.0 | −13.6 | −5.5 | 21% |
+     | 3 | its first 150 s (of 475) | −6.4 | −21.3 | −4.6 | 50% |
+
+     - *Dip within 2 s:* how far the meter falls below its top within each 2 s (p10 against p90), median. It moves
+       with notes and beats, not only with passages.
+     - Track 1's quiet ending reads ~0.03 (−30 dBFS). Track 3 builds from a quiet start.
+     - The medians are within 3.4 dB of each other. Spotify's volume normalization would do that; I didn't check
+       whether yours is on.
+     - **Not checked:** the same passage heard twice (you didn't drag back). Part 1's exact readings of a known
+       signal already imply it reads the same.
+  3. **A pulse, first attempt.** Part 1's method (onsets from each rise between reads, autocorrelation over
+     50–200 BPM) on 10 s windows, one every 5 s. Scored by agreement: the share of windows within 3% of the tempo
+     most of them agree on, in any octave. At 25 reads a second, B2's rate:
+
+     | Track | Windows | Tempo | Agree | At it / half / double |
+     |---|---|---|---|---|
+     | 0 | 15 | 96.4 BPM | 73% | 47 / 0 / 27% |
+     | 1 | 50 | 110.5 BPM | 70% | 10 / 60 / 0% |
+     | 2 | 43 | 104.7 BPM | 47% | 16 / 26 / 5% |
+     | 3 | 29 | 138.3 BPM | 83% | 34 / 48 / 0% |
+
+     - At 50 reads a second: 80%, 74%, 49% and 90%.
+     - **A steady tempo in 3 of the 4 tracks.** None in track 2, which also dips least (21%).
+     - **The octave wanders:** within one track, windows land on the tempo, on half of it or on double. Part 1's
+       error (120 BPM read as 60 at 25 reads a second) was the same kind.
+     - No titles means no reference tempo. These numbers say how steady the estimate is, not whether it's right:
+       whether the pet dances on the beat is for your eye, at B2.
+- **The five questions (PLAN.md §4d), answered:**
+  1. *Does it work for Spotify?* **Yes:** Spotify's own session, read 50 times a second for 12 minutes.
+  2. *Does it follow real tracks?* **Yes:** loud and quiet passages, pauses and resumes. A steady pulse in 3 of 4
+     tracks, its octave unsettled.
+  3. *Is it independent of Stanza's slider?* **Yes, and of mute** (part 1). So B2 gates it.
+  4. *Another output device?* **Works** (part 1). Not tested: a switch of device while Spotify plays. You didn't
+     switch, and I won't change your default device.
+  5. *What does it cost?* **~60 µs a read**, ~1.5 ms a second at 25 reads a second (part 1).
+- **The gate (PLAN.md §5) is met.** P2a is done; B2 can start.
+- **For B2, from both parts:**
+  - Read the meter only while Spotify plays and the pet is on. A muted or zero-volume session, or a muted device,
+    is silence.
+  - The level needs no help to see a pause (0 within ~0.1 s), and its fades are Spotify's own, so they're real.
+  - Dance only where there's a steady pulse: choose the octave once per track and hold it, dance while the windows
+    agree, and otherwise fall back to liveliness from loudness alone. A tracker on the onsets' own times, not whole
+    lags, avoids part 1's octave error.
+- **The analysis script, fixed after its first results** (each gave wrong numbers):
+  - A run ended at the probe's read of a pause, ~0.2 s late, so the fade's last reads counted as playing. Runs now
+    end at Spotify's own time.
+  - At each of the 3 track changes, one read (of four a second) had the next track's position and length under the
+    previous title. That is M1 R2's ~200 ms, which the app's `awaits_media` already handles. Those reads are left
+    out now; they had made 3 extra runs.
+  - Folding each window into 70–140 BPM split track 3's tempo, which sits near 70, in two. The agreement is now taken
+    on the octave circle (log2 of the tempo, mod 1).
+- **What I touched of yours:** nothing. Reads only: no pause, skip, seek or volume change. Stanza wasn't running.
+- **Checks run:** the probe's `music` mode twice (the paused run, then this one); `node scripts/spikes/p2a-music.mjs`
+  on both recordings. No app code changed, so the app's tests weren't run.
+- **Surprises:** none in the meter. Spotify fades in and out (~0.2–0.3 s), and the meter shows it.
