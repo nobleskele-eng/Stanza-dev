@@ -8,11 +8,20 @@
 // renders `pose()` and sets one timer for `nextChangeAt()`. Plain data in, plain data out, so an hour can be simulated
 // in a unit test.
 //
+// It hears the music (B2a, PLAN.md §4d): given the music's level (`World.loudness`, from Spotify's own output, B2), it
+// lives by that level's temper (`TEMPERS`), the owner's pick from the B2a sheet. Loud, it roams the whole outline (C).
+// Medium, it calms down and keeps to the floor it's on (A). Quiet, it heads for its shelf, or the top without one, and
+// sits there still (A and C). Muted, it dozes as if the music had stopped. And it notices the changes (B): it perks up
+// when the music rises into loud and sits down when it drops to quiet, at most once in `NOTICE_MS`. A new level
+// changes its next choice, and how soon that comes, never the move it's in. With no level it lives as it did before.
+//
 // The change budget (C0 spike, docs/DECISIONS.md 2026-10-17): every visible change re-composites the whole
-// transparent window (~3–6 ms of CPU), so the creature is still most of the time. Optional changes (blinks, sleepy
-// "z"s, walks, climbs) only start when the last minute's changes leave room for all of them; changes caused by the
-// music (falling asleep, waking, a track-change reaction) or by the pointer (a click, a pick-up, a fall) always happen.
+// transparent window (P2b, 2026-11-19: ~2.3 ms of CPU for a frame swap, ~5.3 ms for a step, at any window size), so the
+// creature is still most of the time. Optional changes (blinks, sleepy "z"s, walks, climbs, and B2a's reactions to a
+// change of level) only start when the last minute's changes leave room for all of them; changes caused by the music
+// (falling asleep, waking, a track-change reaction) or by the pointer (a click, a pick-up, a fall) always happen.
 // Being carried moves it with the pointer, which isn't one of its own changes: the budget doesn't count those.
+import type { Loudness } from "../types/player";
 import type { Door } from "./measure";
 import type { Surface } from "./place";
 import { MAX_STEP, REQUIRED_ANIMATIONS, animationOf, frameMs, stepPx, type AnimationName, type Skin } from "./skin";
@@ -52,6 +61,11 @@ export interface Edge {
 export interface World {
   playing: boolean;
   reducedMotion: boolean;
+  /**
+   * What it hears while the music plays (B2a): the level of Spotify's own output (B2). Silent is music you can't hear
+   * (muted, at zero), which it treats as no music. Absent while nothing measures it: it lives as before B2.
+   */
+  loudness?: Loudness;
   /** The top edge. */
   edge: Edge;
   /**
@@ -113,6 +127,8 @@ export interface Brain {
   still: boolean;
   /** When the music stopped (it falls asleep DROWSY_MS later); null while playing. */
   quietSince: number | null;
+  /** When it last reacted to the music (B2a): a change of level it noticed, or a new track. Null: not yet. */
+  noticedAt: number | null;
   /** mulberry32 state (the generator unrolled into `random` below, so the brain stays plain data). */
   rng: number;
   /** When the visible changes of the last minute happened, oldest first. */
@@ -129,7 +145,11 @@ export interface Pose {
   air: Point | null;
 }
 
-/** Visible changes allowed in any rolling minute: 1.5 a second (~1% of a core at C0's cost per change). */
+/**
+ * Visible changes allowed in any rolling minute: 1.5 a second, ~1% of a core at C0's cost per change, 0.35–0.8% at
+ * P2b's (frame swaps to steps). A budget in milliseconds would allow more where the changes are cheap (P2b); it waits
+ * for a walk frame's cost to be measured (DECISIONS.md, B2a).
+ */
 export const BUDGET_PER_MINUTE = 90;
 const MINUTE = 60_000;
 /** Sleep plays its loop this many times, then holds still for as long as the music is off. */
@@ -170,6 +190,109 @@ const isFloor = (s: Surface) => s === "top" || s === "shelf";
 export const FALL_TICK_MS = 40;
 /** A fall's first step, art px; each step after is 1 px longer, up to the skin format's longest step. */
 const FALL_FIRST = 2;
+
+/**
+ * How it lives at one level of the music (B2a). `goal` is where it keeps to: anywhere on the outline; back to a floor
+ * and on it (the top, or the shelf it's on); or its shelf (the top when there's none). A temper that `settles` only
+ * sits once it's there, standing where its legs would hang over a part, until the music changes.
+ */
+interface Temper {
+  idle: Range;
+  sit: Range;
+  /** Walk distance, art px. */
+  walk: Range;
+  /** When an idle ends on its floor: how likely an idle, a walk and a sit are. */
+  weights: readonly [idle: number, walk: number, sit: number];
+  /** Arriving at an end of the top, the chance it turns the corner: down a side with a shelf's door, or without one. */
+  doorCorner: number;
+  corner: number;
+  /** Level with a shelf's door on a climb, the chance it steps in; at the door on the shelf, that it steps out. */
+  stepIn: number;
+  stepOut: number;
+  hold: Range;
+  hang: Range;
+  goal: "anywhere" | "floor" | "shelf";
+  settles: boolean;
+}
+type Goal = Temper["goal"];
+
+/** With no level heard: as it lived before B2a (M2's numbers). */
+const AS_BEFORE: Temper = {
+  idle: IDLE_MS,
+  sit: SIT_MS,
+  walk: WALK_PX,
+  weights: [1, 3, 2],
+  doorCorner: DOOR_CORNER_CHANCE,
+  corner: CORNER_CHANCE,
+  stepIn: STEP_IN_CHANCE,
+  stepOut: STEP_OUT_CHANCE,
+  hold: HOLD_MS,
+  hang: HANG_MS,
+  goal: "anywhere",
+  settles: false,
+};
+
+/**
+ * Each level's temper (B2a: the owner's pick, all four options of the sheet, docs/DECISIONS.md 2026-11-21).
+ * - Loud (C, bolder): the whole outline. Short rests and long walks; it nearly always turns the corner, and it
+ *   leaves a shelf more readily than it steps onto one.
+ * - Medium (A, calmer): the floor it's on. Long idles and sits, short walks, never a corner or a door.
+ * - Quiet (A and C, settled): off to its shelf, or the top, in short rests and long walks, then it sits there still.
+ *   D's listening pose replaces the sit once it's drawn.
+ * Silent isn't a temper: it's no music (`hears`).
+ */
+export const TEMPERS: Readonly<Record<Exclude<Loudness, "silent">, Temper>> = {
+  loud: {
+    idle: [3000, 10_000],
+    sit: [6000, 16_000],
+    walk: [16, 60],
+    weights: [1, 5, 1],
+    doorCorner: 0.9,
+    corner: 0.9,
+    stepIn: 0.3,
+    stepOut: 0.9,
+    hold: [1200, 4000],
+    hang: [6000, 16_000],
+    goal: "anywhere",
+    settles: false,
+  },
+  medium: {
+    idle: [12_000, 30_000],
+    sit: [20_000, 50_000],
+    walk: [4, 16],
+    weights: [2, 2, 3],
+    doorCorner: 0,
+    corner: 0,
+    stepIn: 1,
+    stepOut: 0,
+    hold: [1500, 4000],
+    hang: [8000, 20_000],
+    goal: "floor",
+    settles: false,
+  },
+  quiet: {
+    idle: [1000, 3000],
+    sit: [30_000, 90_000],
+    walk: [24, 60],
+    weights: [0, 1, 0],
+    doorCorner: 1,
+    corner: 0,
+    stepIn: 1,
+    stepOut: 0,
+    hold: [600, 1500],
+    hang: [1500, 4000],
+    goal: "shelf",
+    settles: true,
+  },
+};
+
+/** At most one reaction to the music in this long (B2a, option B): a change of level it notices, or a new track. */
+export const NOTICE_MS = 20_000;
+/** Sitting down as the music drops to quiet (B), on its way to where it settles: a pause, then on it goes. */
+const PAUSE_MS: Range = [2000, 5000];
+
+/** It hears music: playing, and not silent to it (muted, at zero, or digital silence: B2). */
+const hears = (world: World) => world.playing && world.loudness !== "silent";
 
 /** One mulberry32 step: [a number in [0, 1), the next state]. */
 function random(state: number): [number, number] {
@@ -248,6 +371,65 @@ class Draft {
   clampX(x: number, surface: Surface = this.b.surface): number {
     return Math.max(0, Math.min(lengthOf(this.world, surface) - 1, x));
   }
+  /** How it lives at the level it hears (B2a); as before with none, and while it hears no music (it sleeps then). */
+  temper(): Temper {
+    const l = this.world.loudness;
+    return l && l !== "silent" && this.world.playing ? TEMPERS[l] : AS_BEFORE;
+  }
+  /** Where it keeps to: its temper's goal, with the top for a shelf it can't get to (none, or no outline to climb). */
+  goal(): Goal {
+    const g = this.temper().goal;
+    return g === "shelf" && !(this.world.shelf && this.world.around) ? "floor" : g;
+  }
+  atGoal(): boolean {
+    const g = this.goal();
+    return g === "anywhere" || (g === "floor" ? isFloor(this.b.surface) : this.b.surface === "shelf");
+  }
+  /** A sit's length: a short pause on its way to where it settles (B2a), else its temper's. */
+  sitRange(): Range {
+    const t = this.temper();
+    return t.settles && !this.atGoal() ? PAUSE_MS : t.sit;
+  }
+  /** Settled where it keeps to (B2a, quiet): a sit there lasts until the music changes. */
+  settledHere(): boolean {
+    return this.temper().settles && this.atGoal() && this.canSitAt(this.b.x) && !this.world.reducedMotion;
+  }
+  /**
+   * On its way to where it settles (B2a, quiet): it doesn't stop to blink, and a wait for the budget lasts exactly
+   * until the next stretch fits, so the trip gets every change the budget has.
+   */
+  onItsWay(): boolean {
+    return this.temper().settles && !this.atGoal();
+  }
+  /** The side with the shelf's door nearest along the top (a shelf has a door on one side, or on both). */
+  doorSide(): Door {
+    const doors = this.world.shelf?.doors ?? [];
+    if (doors.length === 1) return doors[0];
+    return this.b.x < lengthOf(this.world, this.b.surface) / 2 ? "left" : "right";
+  }
+  /** At the top's end it's facing, the chance it turns the corner down that side. */
+  cornerChance(): number {
+    const door = this.doorOn(this.b.facing < 0 ? "left" : "right") !== null;
+    if (this.goal() === "shelf") return door ? 1 : 0;
+    const t = this.temper();
+    return door ? t.doorCorner : t.corner;
+  }
+  /**
+   * On a side, heading for its goal (B2a): its shelf's door if this side has it, else the top; back to a floor, the
+   * nearer of the top and this side's door. Anywhere: on the way it was going. A side's art is the same whichever way
+   * it climbs (place.ts), so turning round there isn't a visible change. True when it's level with the door it wants.
+   */
+  aim(): boolean {
+    const g = this.goal();
+    if (g === "anywhere") return false;
+    const door = this.doorOn(this.b.surface);
+    const { x } = this.b;
+    if (door !== null && (g === "shelf" || Math.abs(door - x) <= x)) {
+      if (door === x) return true;
+      this.b.facing = door > x ? 1 : -1;
+    } else this.b.facing = -1;
+    return false;
+  }
   /** Back onto the top from wherever it is on the outline: a side's top corner, or straight up from the bottom. */
   toTop(now: number) {
     const { surface } = this.b;
@@ -264,41 +446,102 @@ class Draft {
    * shelf it's on (C5a) while there is one and motion is allowed (else the top only, C3a).
    */
   rest(now: number) {
-    const { playing, reducedMotion } = this.world;
+    const { reducedMotion } = this.world;
     this.b.after = null;
     if (!(this.b.surface === "shelf" && this.world.shelf && this.world.around && !reducedMotion)) this.toTop(now);
     this.b.loops = 0;
     this.b.still = reducedMotion;
-    if (!playing) {
+    if (!hears(this.world)) {
       this.b.quietSince ??= now;
       this.show(now, { mode: "sleep", frame: 0 });
     } else if (reducedMotion) {
       // A still pose: sitting where it can, standing where its legs would hang over a part. (`until` is never due
       // under reduced motion; it's set anyway so no state ever carries a stale one.)
-      this.b.until = now + this.between(IDLE_MS);
+      this.b.until = now + this.between(this.temper().idle);
       this.show(now, { mode: this.canSitAt(this.b.x) ? "sit" : "idle", frame: 0 });
     } else {
-      this.b.until = now + this.between(IDLE_MS);
+      this.b.until = now + this.between(this.temper().idle);
       this.show(now, { mode: "idle", frame: 0 });
     }
   }
-  /** Idle is over: walk, sit or idle on. */
+  /** Idle is over: walk, sit or idle on; settled (B2a, quiet), it sits; on its way to its shelf, it walks there. */
   choose(now: number) {
+    const t = this.temper();
+    if (t.settles && this.atGoal()) return this.sitStill(now);
+    if (this.goal() === "shelf" && this.b.surface === "top") return this.headForShelf(now);
     const walk = this.planWalk(now);
-    const options: [Mode, number][] = [["idle", 1]];
-    if (walk) options.push(["walk", 3]);
-    if (this.canSitAt(this.b.x)) options.push(["sit", 2]);
+    const options: [Mode, number][] = [["idle", t.weights[0]]];
+    if (walk) options.push(["walk", t.weights[1]]);
+    if (this.canSitAt(this.b.x)) options.push(["sit", t.weights[2]]);
     const mode = this.pick(options);
     this.b.loops = 0;
     if (mode === "walk" && walk) {
       this.b.target = walk.target;
       this.show(now, { mode: "walk", frame: 0, facing: walk.facing });
     } else if (mode === "sit") {
-      this.b.until = now + this.between(SIT_MS);
+      this.b.until = now + this.between(t.sit);
       this.show(now, { mode: "sit", frame: 0 });
     } else {
-      this.b.until = now + this.between(IDLE_MS);
+      this.b.until = now + this.between(t.idle);
       this.show(now, { mode: "idle", frame: 0 });
+    }
+  }
+  /** Settled (B2a, quiet): it sits where it is, or stands where its legs would hang over a part. */
+  sitStill(now: number) {
+    this.b.loops = 0;
+    this.b.until = now + this.between(this.temper().sit);
+    this.show(now, { mode: this.canSitAt(this.b.x) ? "sit" : "idle", frame: 0 });
+  }
+  /**
+   * On the top, quiet, with a shelf (B2a): along the top to the end above its door, and round that corner. A walk the
+   * budget can't cover yet waits a moment, standing; a short last stretch to the corner is still worth walking.
+   */
+  headForShelf(now: number) {
+    const t = this.temper();
+    this.b.loops = 0;
+    const facing: 1 | -1 = this.doorSide() === "left" ? -1 : 1;
+    const end = facing < 0 ? 0 : lengthOf(this.world, "top") - 1;
+    if (this.b.x === end) {
+      this.b.facing = facing; // turnDown shows where it goes: one change
+      return this.turnDown(now);
+    }
+    const distance = Math.min(this.between(t.walk), Math.abs(end - this.b.x));
+    const { frames, moved } = this.framesFor("walk", distance, now, 2);
+    if (moved === 0 || (frames < MIN_WALK_FRAMES && moved < distance)) {
+      this.b.until = Math.max(now + t.idle[0], this.affordableAt(now, MIN_WALK_FRAMES + 2));
+      return this.show(now, { mode: "idle", frame: 0 });
+    }
+    this.b.target = this.b.x + facing * Math.min(moved, distance);
+    this.show(now, { mode: "walk", frame: 0, facing });
+  }
+  /**
+   * The level changed (B2a). A long rest is cut to the new level's length, so its next choice comes as soon as that
+   * level would have it; the move it's in goes on. Then, if it's awake on a floor and hasn't reacted to the music in
+   * `NOTICE_MS` (B): rising into loud, it perks up (the reaction a new track gets); dropping to quiet, it sits down.
+   * A level changes every few seconds in some music, so unlike a new track's reaction these wait for room in the
+   * budget: without it, it doesn't react, and the next change of level may.
+   */
+  heard(now: number, from: Loudness | undefined, to: Loudness | undefined) {
+    const { mode, holding } = this.b;
+    const t = this.temper();
+    const rest = mode === "idle" ? t.idle : mode === "sit" ? this.sitRange() : mode === "hang" ? t.hang : mode === "climb" && holding ? t.hold : null;
+    if (rest) this.b.until = Math.min(this.b.until, now + this.between(rest));
+    if (!from || !to || this.world.reducedMotion || this.b.air || !isFloor(this.b.surface)) return;
+    if (this.b.noticedAt !== null && now - this.b.noticedAt < NOTICE_MS) return;
+    // Perking up is the reaction's frames and the rest after it; sitting down is one change.
+    const perks = to === "loud" && (mode === "idle" || mode === "walk" || mode === "sit");
+    const sits = to === "quiet" && (mode === "idle" || mode === "walk") && this.canSitAt(this.b.x);
+    if (!(perks || sits) || this.affordableAt(now, perks ? this.skin.animations.react.frames.length + 1 : 1) > now) return;
+    if (perks) {
+      this.b.noticedAt = now;
+      this.b.loops = 0;
+      this.b.still = false;
+      this.show(now, { mode: "react", frame: 0 });
+    } else {
+      this.b.noticedAt = now;
+      this.b.loops = 0;
+      this.b.until = now + this.between(this.sitRange());
+      this.show(now, { mode: "sit", frame: 0 });
     }
   }
   /**
@@ -321,7 +564,7 @@ class Draft {
     const length = lengthOf(this.world, this.b.surface);
     const room = (f: 1 | -1) => (f > 0 ? length - 1 - this.b.x : this.b.x);
     let facing: 1 | -1 = this.rand() < 0.5 ? -1 : 1;
-    const wanted = this.between(WALK_PX);
+    const wanted = this.between(this.temper().walk);
     // On an outline, a walk may run out at the top's end, where the corner is (C3a), or at a shelf's door (C5a);
     // anywhere else it turns back.
     const turns = (f: 1 | -1) => (this.b.surface === "shelf" ? this.doorAhead(f) : !!this.world.around);
@@ -335,11 +578,11 @@ class Draft {
   /** Down a side from the top's end it's facing (C3a): it clings at the side's top before its first leg. */
   /**
    * Rounds a corner (C3c): the corner pose (`over` or `under`) on `side` at `x`, played once, then `to`. Without
-   * the pose, or with no room in the budget for it, straight to `to` in one change, as before.
+   * the pose, or with no room in the budget for it and the arrival after it, straight to `to` in one change, as before.
    */
   turn(now: number, pose: "over" | "under", side: Surface, x: number, to: Turn) {
     const anim = this.skin.animations[pose];
-    if (!anim || this.affordableAt(now, anim.frames.length) > now) return this.arrive(now, to);
+    if (!anim || this.affordableAt(now, anim.frames.length + 1) > now) return this.arrive(now, to);
     this.b.after = to;
     this.b.holding = false;
     this.b.loops = 0;
@@ -351,15 +594,26 @@ class Draft {
     if (to.surface === "shelf" && !this.world.shelf) return this.rest(now); // the shelf went away meanwhile
     this.b.loops = 0;
     this.b.holding = to.mode === "climb";
-    this.b.until = now + this.between(to.mode === "climb" ? HOLD_MS : to.mode === "hang" ? HANG_MS : IDLE_MS);
+    const t = this.temper();
+    this.b.until = now + this.between(to.mode === "climb" ? t.hold : to.mode === "hang" ? t.hang : t.idle);
     this.show(now, { surface: to.surface, x: to.x, facing: to.facing, mode: to.mode, frame: 0 });
   }
   turnDown(now: number) {
     const side: Surface = this.b.facing < 0 ? "left" : "right";
     this.turn(now, "over", side, 0, { surface: side, x: 0, facing: 1, mode: "climb" });
   }
-  /** Clinging is over: climb the next leg if the budget covers it, else try again a little later. */
+  /**
+   * Clinging is over: climb the next leg if the budget covers it, else try again a little later. Heading for a floor
+   * (B2a), it climbs towards it, and steps in at once when it's level with the door it wants.
+   */
   climbLeg(now: number) {
+    if (this.aim()) {
+      // Stepping in is a change, and a hold's end reserved none: it waits for room, as a leg does.
+      const room = this.affordableAt(now, 1);
+      if (room > now) this.b.until = room;
+      else this.stepIn(now);
+      return;
+    }
     const room = this.b.facing > 0 ? lengthOf(this.world, this.b.surface) - 1 - this.b.x : this.b.x;
     if (room === 0) return this.climbArrived(now); // the side shrank under it: it's at the corner already
     // A leg that would pass a shelf's door stops level with it (C5a), where it may step in.
@@ -369,7 +623,7 @@ class Draft {
     // Each frame is a change, and stopping to cling (frame 0 again) is one more.
     const { frames, moved } = this.framesFor("climb", distance, now, 1);
     if (moved === 0 || (frames < MIN_WALK_FRAMES && moved < distance)) {
-      this.b.until = now + RETRY_MS;
+      this.b.until = this.onItsWay() ? Math.max(now + this.temper().hold[0], this.affordableAt(now, MIN_WALK_FRAMES + 1)) : now + RETRY_MS;
       return;
     }
     this.b.holding = false;
@@ -389,11 +643,11 @@ class Draft {
     } else if (facing < 0 && x === 0) {
       const topEnd = lengthOf(this.world, "top") - 1;
       this.turn(now, "over", surface, 0, { surface: "top", x: left ? 0 : topEnd, facing: left ? 1 : -1, mode: "idle" });
-    } else if (x === this.doorOn(surface) && this.rand() < STEP_IN_CHANCE) {
+    } else if (x === this.doorOn(surface) && this.rand() < this.temper().stepIn) {
       this.stepIn(now);
     } else {
       this.b.holding = true;
-      this.b.until = now + this.between(HOLD_MS);
+      this.b.until = now + this.between(this.temper().hold);
       this.show(now, { frame: 0 });
     }
   }
@@ -411,7 +665,10 @@ class Draft {
     const down = x === 0 ? true : x === last ? false : this.rand() < 0.5;
     this.turn(now, "over", side, x, { surface: side, x, facing: down ? 1 : -1, mode: "climb" });
   }
-  /** Done hanging: back up the side it came down. */
+  /**
+   * Done hanging: back up the nearer side. It can't move along the bottom (§9), so on its way to a shelf whose door is
+   * on the other side (B2a), it goes round by the top.
+   */
   leaveBottom(now: number) {
     const side: Surface = this.b.x < lengthOf(this.world, "bottom") / 2 ? "left" : "right";
     const last = lengthOf(this.world, side) - 1;
@@ -460,17 +717,22 @@ class Draft {
     }
     if (isFloor(to.surface)) return this.show(now, { ...on, mode: "land", frame: 0 });
     if (to.surface === "bottom") {
-      this.b.until = now + this.between(HANG_MS);
+      this.b.until = now + this.between(this.temper().hang);
       return this.show(now, { ...on, mode: "hang", frame: 0 });
     }
     this.b.holding = true;
-    this.b.until = now + this.between(HOLD_MS);
+    this.b.until = now + this.between(this.temper().hold);
     this.show(now, { ...on, mode: "climb", frame: 0 });
   }
   /** Advances the current mode by one frame, or ends it. */
   nextFrame(now: number) {
     const { mode, frame } = this.b;
     const anim = animationOf(this.skin, mode);
+    // On its way to where it settles (B2a), it doesn't stop to blink: the loop's next start is skipped, unseen.
+    if (frame === 0 && anim.loop && mode !== "walk" && isFloor(this.b.surface) && this.onItsWay()) {
+      this.b.frameAt = now;
+      return;
+    }
     const last = frame === anim.frames.length - 1;
     // A corner pose plays once, then on to where it was going (C3c).
     if (last && (mode === "over" || mode === "under")) return this.b.after ? this.arrive(now, this.b.after) : this.rest(now);
@@ -502,18 +764,19 @@ function nextDue(b: Brain, skin: Skin, world: World): { at: number; kind: DueKin
   // A fall always finishes, music or not: the pointer caused it.
   if (b.mode === "fall") return { at: b.frameAt + FALL_TICK_MS, kind: "fall" };
   // Off a floor with the music off, it holds where it is: there's no sleeping on a side (C3a). Carried, it dangles
-  // whatever the music does.
-  if (!isFloor(b.surface) && !world.playing && !b.air) return null;
+  // whatever the music does. Music it can't hear (muted, B2a) is music off.
+  const music = hears(world);
+  if (!isFloor(b.surface) && !music && !b.air) return null;
   const d = new Draft(b, skin, world);
   const candidates: [number, DueKind][] = [];
-  if (AWAKE.includes(b.mode) && !world.playing && b.quietSince !== null) candidates.push([b.quietSince + DROWSY_MS, "drowsy"]);
+  if (AWAKE.includes(b.mode) && !music && b.quietSince !== null) candidates.push([b.quietSince + DROWSY_MS, "drowsy"]);
   if (!world.reducedMotion && !b.still) {
     const anim = animationOf(skin, b.mode);
     const frameEnd = b.frameAt + frameMs(anim, b.frame);
     const moving = b.mode === "walk" || (b.mode === "climb" && !b.holding);
     if (moving && b.x === b.target) candidates.push([frameEnd, "arrive"]);
     // Ending an idle, a sit or a hang is a change too, so it waits for room in the budget like a blink does.
-    if ((b.mode === "idle" || b.mode === "sit" || b.mode === "hang") && world.playing)
+    if ((b.mode === "idle" || b.mode === "sit" || b.mode === "hang") && music)
       candidates.push([Math.max(b.until, d.affordableAt(b.frameAt, 1)), "until"]);
     // A clinging climber plans its next leg, budget and all, when the hold is over.
     // A hang that doesn't loop holds its last frame until it lets go.
@@ -554,6 +817,7 @@ export function createBrain(skin: Skin, world: World, now: number, seed: number)
       after: null,
       still: false,
       quietSince: null,
+      noticedAt: null,
       rng: seed >>> 0,
       changes: [],
     },
@@ -592,16 +856,17 @@ function step(b: Brain, skin: Skin, world: World, t: number, kind: DueKind): Bra
     if (b.mode === "climb") d.climbArrived(t);
     // At a shelf's door it may step out onto the side (C5a); at the top's end, on an outline, it may turn the corner
     // (the walk planner let it run out there).
-    else if (b.surface === "shelf" && end && d.doorAhead(b.facing) && d.rand() < STEP_OUT_CHANCE) d.stepOut(t);
-    else if (b.surface === "top" && world.around && end && d.rand() < (d.doorOn(b.facing < 0 ? "left" : "right") !== null ? DOOR_CORNER_CHANCE : CORNER_CHANCE))
-      d.turnDown(t);
+    else if (b.surface === "shelf" && end && d.doorAhead(b.facing) && d.rand() < d.temper().stepOut) d.stepOut(t);
+    else if (b.surface === "top" && world.around && end && d.rand() < d.cornerChance()) d.turnDown(t);
     else {
       d.b.loops = 0;
-      d.b.until = t + d.between(IDLE_MS);
+      d.b.until = t + d.between(d.temper().idle);
       d.show(t, { mode: "idle", frame: 0 });
     }
   } else if (kind === "until") {
-    if (b.mode === "sit") d.rest(t);
+    // Settled (B2a, quiet), a sit goes on until the music changes: no visible change.
+    if (b.mode === "sit" && d.settledHere()) d.b.until = t + d.between(d.temper().sit);
+    else if (b.mode === "sit") d.rest(t);
     else if (b.mode === "hang") d.leaveBottom(t);
     else if (b.mode === "climb") d.climbLeg(t);
     else d.choose(t);
@@ -609,7 +874,7 @@ function step(b: Brain, skin: Skin, world: World, t: number, kind: DueKind): Bra
   return d.b;
 }
 
-/** The music, the motion setting or the outline changed. */
+/** The music (whether it plays, how loud it is), the motion setting or the outline changed. */
 export function setWorld(b: Brain, skin: Skin, prev: World, world: World, now: number): Brain {
   const d = new Draft(b, skin, world);
   d.b.target = d.clampX(b.target);
@@ -628,7 +893,10 @@ export function setWorld(b: Brain, skin: Skin, prev: World, world: World, now: n
       return d.b;
     }
   }
-  if (world.playing && !prev.playing) {
+  // Music it can't hear (muted: B2a) starts and stops like playback does.
+  const music = hears(world);
+  const before = hears(prev);
+  if (music && !before) {
     d.b.quietSince = null;
     d.b.until = Math.max(d.b.until, now); // an idle that ran out during a short pause ends now, not in the past
     if (!isFloor(b.surface) && !b.air) d.b.frameAt = now; // held still off a floor: its frames start again from now
@@ -640,7 +908,7 @@ export function setWorld(b: Brain, skin: Skin, prev: World, world: World, now: n
         d.show(now, { mode: "wake", frame: 0 });
       }
     }
-  } else if (!world.playing && prev.playing) {
+  } else if (!music && before) {
     d.b.quietSince = now;
     // Rounding a corner (C3c), it gets there first.
     if (d.b.after) d.arrive(now, d.b.after);
@@ -649,17 +917,21 @@ export function setWorld(b: Brain, skin: Skin, prev: World, world: World, now: n
       if (d.b.mode === "climb") d.b.holding = true;
       d.show(now, { frame: 0 });
     }
-  }
+  } else if (music && prev.loudness !== world.loudness) d.heard(now, prev.loudness, world.loudness);
   if (d.b.mode === "sit" && !d.canSitAt(d.b.x)) d.rest(now);
   return d.b;
 }
 
-/** A new track started: a little reaction, if it's awake on a floor and motion is allowed. */
+/**
+ * A new track started: a little reaction, if it's awake on a floor and motion is allowed. It counts as its latest
+ * reaction to the music (B2a: a change of level right after it isn't noticed).
+ */
 export function trackChanged(b: Brain, skin: Skin, world: World, now: number): Brain {
-  if (world.reducedMotion || !world.playing || !isFloor(b.surface) || !AWAKE.includes(b.mode)) return b;
+  if (world.reducedMotion || !hears(world) || !isFloor(b.surface) || !AWAKE.includes(b.mode)) return b;
   const d = new Draft(b, skin, world);
   d.b.loops = 0;
   d.b.still = false;
+  d.b.noticedAt = now;
   d.show(now, { mode: "react", frame: 0 });
   return d.b;
 }
@@ -677,7 +949,7 @@ export function poke(b: Brain, skin: Skin, world: World, now: number): Brain {
   d.b.still = false;
   if (b.mode === "sleep") {
     // The drowsy timer starts over, or it would cut the wake short at once.
-    if (!world.playing) d.b.quietSince = now;
+    if (!hears(world)) d.b.quietSince = now;
     d.show(now, { mode: "wake", frame: 0 });
   } else d.show(now, { mode: "react", frame: 0 });
   return d.b;

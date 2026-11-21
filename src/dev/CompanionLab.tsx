@@ -6,8 +6,10 @@
 // (screenshots, crispness checks); `?skin=<id>` shows one skin and leaves out the live cards; `?live` shows only the
 // top-edge live cards, `?around` only the ones that travel the outline, `?shelf` only the ones with a shelf.
 // `?wardrobe` shows the wardrobe instead (D2b): each species in each accessory it can wear. `?wear=<id>` dresses every
-// creature on the page that has accessory <id>, the live cards too.
+// creature on the page that has accessory <id>, the live cards too. `?hearing` shows only the cards where the creatures
+// hear the music (B2a): the shelf card, with the music's level set by hand.
 import { useState, type CSSProperties, type ReactNode } from "react";
+import type { Loudness } from "../types/player";
 import { dress } from "../companion/accessory";
 import { Companion } from "../companion/Companion";
 import { measureShelf, type Box } from "../companion/measure";
@@ -162,48 +164,81 @@ type Playback = "playing" | "paused" | "idle";
 const toBox = (o: { left: number; top: number; width: number; height: number }): Box => ({ left: o.left, top: o.top, right: o.left + o.width, bottom: o.top + o.height });
 
 /**
+ * The music's level on the hearing cards (B2a), as the app hears Spotify (B2): its four levels, "muted" for silent
+ * (music you can't hear), and none, as when nothing measures it. Lab-only labels.
+ */
+const LEVELS: readonly [label: string, level: Loudness | null][] = [
+  ["loud", "loud"],
+  ["medium", "medium"],
+  ["quiet", "quiet"],
+  ["muted", "silent"],
+  ["no level", null],
+];
+
+/**
  * Each creature living on a mock card, run by its brain (M2 C2): on the top edge, `around` the whole card (C3a:
  * corners, climbing the sides, hanging under the bottom), or around a taller card with a `shelf` (C5a: stepping onto it
  * from the left side). The controls stand in for the music. Each creature takes the pointer (C4a): click it, or pick it
  * up and drop it, over the card and a sprite's box around it (the production window's margin) but never over the
  * artwork, or, on the top-edge cards, above the edge. Lab-only labels; the production player's text comes from COPY.md.
+ *
+ * The `hearing` cards (B2a) are the shelf cards with the music's level too, loud at first: loud, they roam the
+ * outline; medium, they keep to the floor they're on; quiet, they head for the shelf and sit there; muted, they doze.
+ * They perk up as it rises into loud and sit down as it drops to quiet, at most once in 20 s.
  */
-function Live({ around = false, shelf = false }: { around?: boolean; shelf?: boolean }) {
-  const name = shelf ? "shelf" : around ? "around" : "live";
+function Live({ around = false, shelf = false, hearing = false }: { around?: boolean; shelf?: boolean; hearing?: boolean }) {
+  const name = hearing ? "hearing" : shelf ? "shelf" : around ? "around" : "live";
+  const withShelf = shelf || hearing;
   const section = `data-lab-${name}`;
   const card = `data-lab-${name}-skin`;
   const px = artPixelPx(window.devicePixelRatio || 1);
   const [playback, setPlayback] = useState<Playback>("playing");
   const [track, setTrack] = useState(0);
+  const [level, setLevel] = useState<Loudness | null>("loud");
   const controls: [string, () => void][] = [
     ["play", () => setPlayback("playing")],
     ["pause", () => setPlayback("paused")],
     ["stop", () => setPlayback("idle")],
     ["next track", () => setTrack((t) => t + 1)],
   ];
+  const button: CSSProperties = { font: "inherit", height: 24 };
   return (
-    <section {...{ [section]: "" }} data-lab-playback={playback} style={{ marginBottom: 24 }}>
-      <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+    <section {...{ [section]: "" }} data-lab-playback={playback} {...(hearing ? { "data-lab-level": level ?? "none" } : {})} style={{ marginBottom: 24 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
         {controls.map(([label, act]) => (
-          <button key={label} type="button" data-lab-control={label} onClick={act} style={{ font: "inherit", height: 24 }}>
+          <button key={label} type="button" data-lab-control={label} onClick={act} style={button}>
             {label}
           </button>
         ))}
+        {hearing &&
+          LEVELS.map(([label, l]) => (
+            <button
+              key={label}
+              type="button"
+              data-lab-control={label}
+              aria-pressed={level === l}
+              onClick={() => setLevel(l)}
+              style={{ ...button, fontWeight: level === l ? 700 : 400 }}
+            >
+              {label}
+            </button>
+          ))}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
         {worn().map((skin) => (
-          <MockCard key={skin.id} backdrop="light" shelf={shelf} {...{ [card]: skin.id }}>
+          <MockCard key={skin.id} backdrop="light" shelf={withShelf} {...{ [card]: skin.id }}>
             <Companion
               skin={skin}
               playing={playback === "playing"}
+              {...(hearing && level ? { loudness: level } : {})}
               trackKey={String(track)}
-              edge={shelf ? SHELF_TOP_EDGE : TOP_EDGE}
-              outline={shelf ? SHELF_OUTLINE : around ? OUTLINE : undefined}
+              edge={withShelf ? SHELF_TOP_EDGE : TOP_EDGE}
+              outline={withShelf ? SHELF_OUTLINE : around ? OUTLINE : undefined}
               // Their own seeds, so the sections don't start as triplets.
               seed={hashString(name === "live" ? skin.id : `${skin.id}/${name}`)}
               interactive
               avoid={[ART_BOX]}
-              shelf={shelf ? measureShelf(skin, toBox(SHELF_OUTLINE), SHELF_LINE, SHELF_PARTS, px) : null}
+              shelf={withShelf ? measureShelf(skin, toBox(SHELF_OUTLINE), SHELF_LINE, SHELF_PARTS, px) : null}
             />
           </MockCard>
         ))}
@@ -264,10 +299,10 @@ export function CompanionLab() {
   const only = params.get("skin");
   const page: CSSProperties = { padding: 16, fontFamily: "ui-monospace, monospace", fontSize: 11, background: "#fff", color: "#111" };
   // Only the live cards: the gallery's ~570 animated sprites would drown them under a fake clock (DECISIONS.md, C2a).
-  if (params.has("live") || params.has("around") || params.has("shelf"))
+  if (params.has("live") || params.has("around") || params.has("shelf") || params.has("hearing"))
     return (
       <div style={page}>
-        <Live around={params.has("around")} shelf={params.has("shelf")} />
+        <Live around={params.has("around")} shelf={params.has("shelf")} hearing={params.has("hearing")} />
       </div>
     );
   if (params.has("wardrobe"))
@@ -281,6 +316,7 @@ export function CompanionLab() {
       {!only && <Live />}
       {!only && <Live around />}
       {!only && <Live shelf />}
+      {!only && <Live hearing />}
       <section data-lab-scenes="" style={{ marginBottom: 24 }}>
         {worn()
           .filter((s) => !only || s.id === only)

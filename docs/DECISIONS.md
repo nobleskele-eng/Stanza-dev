@@ -5084,3 +5084,118 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
     - B's reactions come on top of all of it;
     - muted, it dozes.
   - D is new art. It starts with your references, then one creature drawn for your review, then the other two.
+
+## 2026-11-21 — B2a: the pet hears the level, in the lab (A, B and C; D waits for your references)
+
+- **Your call today:** "Heads to its shelf", to "B2a: I'm building options A, B and C in the lab now. … They differ only
+  in quiet passages. Which one?" The other choice was "Stays put" (still on the floor it's on), my recommendation. So
+  the four combine as the sheet laid them out, with C's trip in quiet passages:
+  - loud: C, round the outline;
+  - medium: A, calmer, on its floor;
+  - quiet: off to its shelf (the top without one), then still there; D's listening pose once it's drawn, a sit until
+    then;
+  - B's reactions on top of all of it; muted, it dozes.
+- **What it does** (`brain.ts`: `World.loudness`, `TEMPERS`, `heard`). Lab only: the player doesn't pass it the level
+  yet (B2b).
+  - **Loud (C):** rests 3–10 s, walks 16–60 art px, turns the top's corner 9 times in 10 (5 with no level), leaves the
+    shelf at its door 9 times in 10 and steps onto it 3 in 10.
+  - **Medium (A):** keeps to the floor it's on. Idles 12–30 s, sits 20–50 s, walks 4–16 px, never a corner or a door.
+    From a side it climbs to the nearer of the top and that side's door; from the bottom, up the nearer side.
+  - **Quiet (A and C):** along the top to the end above its shelf's door, round the corner, down to the door, in. There
+    it sits until the music changes. Without a shelf it sits on the top, standing where its legs would hang over a
+    part. On its way it doesn't stop to blink, and each wait for the budget lasts exactly until its next stretch fits.
+  - **Muted** (silent while Spotify plays) is no music: it dozes 3 s later on a floor and holds still off one, as it
+    does when you pause.
+  - **B:** rising into loud, it perks up (the new-track reaction); dropping to quiet, it sits down (2–5 s when it's on
+    its way to the shelf, then it sets off). At most one in 20 s, and a new track's reaction counts. Only when it's
+    awake on a floor, never under reduced motion, and only with room in the budget: a level can change every few
+    seconds (7 times in one minute of your music, B2 step 1).
+  - **A new level changes its next choice,** and how soon that comes (a long rest is cut to the new level's length),
+    never the move it's in.
+  - **No level** (nothing measures it, as in the player today): as before. Checked against the committed brain over
+    60 simulated hours (3 cards, 4 creatures, 5 seeds): the same changes at the same times, except at 2 corners, the
+    leak below.
+- **My readings, for your review:**
+  - Medium on the shelf stays on the shelf, calm, rather than climbing back to the top: your medium passages lasted
+    1–10 s (P2a).
+  - Dropping to quiet, B's sit comes first, then the trip.
+  - A new track's reaction counts toward B's 20 s, so a new track that starts loud doesn't get two reactions in a row.
+- **Simulated by the hour** (the lab's cards; pilcrow, bookworm and cassette; 3 seeds each):
+
+  | | Off the top | Changes a minute | Surface changes an hour | CPU, modelled |
+  |---|---|---|---|---|
+  | No level | 2–8% | 49–55 | 5–21 | ~150–180 ms a minute |
+  | Loud | 18–30% | 77–81 | 56–96 | ~255–330 ms a minute |
+  | Medium | 0% | 36–41 | 0 | ~90–100 ms a minute |
+  | Quiet | 0% (99% on the shelf, with one) | 26–38 | 0 | ~65–90 ms a minute |
+
+  - The CPU column is a model, not a measurement: P2b's 2.3 ms a frame swap and 5.3 ms a step, applied to the
+    simulated changes. Loud stays near half of the 1%-of-a-core target (~600 ms a minute).
+  - Medium's and quiet's changes are blinks.
+- **The trip to the shelf takes time.** After loud music, from each surface (20 seeds, the three species):
+
+  | From | Median | Longest |
+  |---|---|---|
+  | the door's side | 25–29 s | 43 s |
+  | the top | 32–36 s | 72 s |
+  | the far side | 80–84 s | 105 s |
+  | the bottom | 5–22 s from its near end, ~115 s from the far end | 123 s |
+
+  - The test dummy moves 1 art px a frame, half the species' stride, and takes about twice as long.
+  - Your two long quiet passages lasted ~31 s (P2a). From the top or the door's side it usually gets there; from the
+    far side it's still on its way when the music lifts.
+  - **Why:** the change budget (90 a minute). Loud music leaves 70–87 of the last minute's 90 spent, so the trip goes
+    as fast as those age out. The CPU isn't the limit: loud costs about half of 1% of a core (above).
+  - **What would free it:** P2b's budget in milliseconds (600 a minute; a frame swap ~2.6 ms, a step ~5.4 ms). But P2b
+    never measured a walk frame (a move and a frame swap in one commit), and said to count it at least as a step until
+    B2 measures it. If it costs both (~8 ms), a correct budget would allow fewer walks than today's. So it needs its
+    own measurement in the exe first.
+- **Surprises:**
+  1. **A budget leak since C3c.** Rounding a corner checked room for the corner pose but not for the change after it,
+     so a corner at 89 of 90 went to 91. Loud's frequent corners found it (busiest minutes of 91). With no level it
+     happened at 2 corners in 60 simulated hours. Fixed for every level: without room for both, it rounds the corner
+     in one change, as it does with no corner pose.
+  2. **The way it faces on a side isn't drawn** (place.ts). B2a turns it round there, heading for its floor, and the
+     brain rightly doesn't count that as a change. The unit tests' pose key did; it doesn't now. The component
+     re-renders the same DOM for it.
+  3. **Two bugs of mine, caught by the new tests before they reached the lab:**
+     - leaving the bottom by the door's side from either end, a jump across the bottom (it can't move along it, §9);
+     - paused with a level still set, skipping its sleep loop with a timer every 4 s, forever.
+
+     Fixed: it leaves by the nearer side and goes round by the top; the temper applies only while it hears music.
+  4. **For B2b:** Rust reports silent whenever it can't read a meter: no audible Spotify session, or none with a meter
+     (`volume.rs`, `peak()`). That includes Spotify playing on another device (Spotify Connect: GSMTC says playing,
+     nothing plays here). With B2a's rule the pet dozes through it. B2b should either tell "can't hear" from "muted",
+     or keep the doze as the honest answer (nothing plays on this PC). Your call when B2b starts.
+- **The lab:** `?lab=companion&hearing` (also on the lab's main page). The three species and the test dummy on the
+  shelf card, with play, pause, stop, next track and the level: loud, medium, quiet, muted, no level. Loud at first.
+  Lab-only labels.
+  - Watched in the in-app browser in real time: from loud, "quiet" sent all four to the shelf (two there within a
+    minute, all four in ~90 s), where they sat. "Loud" then made all four perk up on the shelf at once, and 30 s later
+    two were climbing out. No console errors, no CSS animations.
+- **Tests:**
+  - `brain.test.ts`, 16 new: no level is the old world; loud against no level (each creature, 3 seeds × an hour);
+    medium from each side and the bottom; medium's walks; quiet from every surface (2.5 minutes at most for the
+    species, 5 for the dummy), then only its sit; quiet without a shelf, and over a part; muted; B and its 20 s; a new
+    level never snaps a move; 3 hours of a made-up song (synthetic, seeded) within the budget and only at corners and
+    doors, ending quiet passages on the shelf; paused with a level; reduced motion; the tempers' ranges.
+  - e2e `companion-hearing.spec.ts`, 5 new, on the lab's hearing cards: loud (the budget, then each one off the top on
+    two or more sides); quiet (to the shelf, 5 minutes sitting, medium keeps them there, loud and they perk up and go
+    out); B and its 20 s; muted; reduced motion. The two time-lapses run in Chromium only, like the others.
+  - The lab helpers moved from `companion-brain.spec.ts` to `e2e/lab.ts`, shared by both specs, unchanged.
+- **Checks run (Windows):**
+  - `npx tsc --noEmit`: clean.
+  - `npx vitest run`: 525 passed (509 before).
+  - Playwright, Chromium and WebKit: 341 passed, 11 skipped (333 and 9 before; the 2 new skips are the hearing
+    time-lapses in WebKit).
+  - `npm run build` with the fixtures check: OK.
+  - `cargo test`: 27 passed (no Rust changed).
+  - Not run: the real exe. The player doesn't hear yet (B2b); its only change is the corner fix (surprise 1), which
+    the player's e2e tests cover.
+- **Next, your pick:**
+  - **B2b, the player hears:** the level reaches the pet in the real player, and the real exe with your music (your OK
+    to play). The question in surprise 4 comes first.
+  - **The budget in milliseconds:** measure a walk frame in the exe (P2b's script), then build it. It would shorten the
+    trip to the shelf after loud music.
+  - **D, the listening pose:** it starts with 1–3 references of yours (a game, a drawing, an animal: anything that
+    looks like listening to you).

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { Loudness } from "../types/player";
 import {
   BUDGET_PER_MINUTE,
   DROWSY_MS,
   FALL_TICK_MS,
+  NOTICE_MS,
   SLEEP_LOOPS,
+  TEMPERS,
   advance,
   carry,
   createBrain,
@@ -25,8 +28,10 @@ import { MAX_STEP, frameMs, stepPx, type Skin } from "./skin";
 const MINUTE = 60_000;
 const playing: World = { playing: true, reducedMotion: false, edge: { length: 160, noSit: [] } };
 const paused: World = { ...playing, playing: false };
-// In the air the sprite box places it, so its point is part of what's shown (C4a).
-const key = (p: Pose) => `${p.animation}/${p.frame}/${p.x}/${p.facing}${p.air ? `@${p.air.x},${p.air.y}` : ""}`;
+// In the air the sprite box places it, so its point is part of what's shown (C4a). On a side the art is the same
+// whichever way it climbs (place.ts), so there the way it faces isn't shown: B2a turns it round there, unseen.
+const key = (p: Pose) =>
+  `${p.animation}/${p.frame}/${p.x}/${p.surface === "left" || p.surface === "right" ? "" : p.facing}${p.air ? `@${p.air.x},${p.air.y}` : ""}`;
 
 interface Run {
   brain: Brain;
@@ -717,5 +722,330 @@ describe("companion brain round the corners (C3c)", () => {
     const held = pickUp(reached.brain, skin, around, reached.t + 1, { x: 10, y: -20 });
     expect(held.after).toBeNull();
     expect(pose(held).animation).toBe("held");
+  });
+});
+
+describe("companion brain hearing the music (B2a)", () => {
+  // The lab's cards at 100%: the mock card (C3a), and the taller one with a shelf whose door is on the left side (C5a).
+  const around: World = { ...playing, edge: { length: 124, noSit: [[20, 40]] }, around: { side: 44, bottom: 124 } };
+  const shelfWorld: World = { ...around, around: { side: 76, bottom: 124 }, shelf: { length: 44, left: 0, doors: ["left"], at: 67 } };
+  const hearing = (world: World, loudness: Loudness): World => ({ ...world, loudness });
+  const FLOORS = ["top", "shelf"];
+  /** Where a surface change must happen on the shelf card: the end or door it leaves and where it arrives (C5a). */
+  const MOVES: Record<string, [number, number]> = {
+    "top>left": [0, 0],
+    "top>right": [123, 0],
+    "left>bottom": [75, 0],
+    "right>bottom": [75, 123],
+    "bottom>left": [0, 75],
+    "bottom>right": [123, 75],
+    "left>top": [0, 0],
+    "right>top": [0, 123],
+    "left>shelf": [67, 0],
+    "shelf>left": [0, 67],
+  };
+  const lengths: Record<string, number> = { top: 124, bottom: 124, left: 76, right: 76, shelf: 44 };
+
+  function runUntil(skin: Skin, world: World, brain: Brain, to: number, when: (p: Pose) => boolean) {
+    let b = brain;
+    if (when(pose(b))) return { brain: b, t: b.frameAt };
+    for (;;) {
+      const at = nextChangeAt(b, skin, world);
+      if (at === null || at > to) return null;
+      b = advance(b, skin, world, at);
+      if (when(pose(b))) return { brain: b, t: at };
+    }
+  }
+
+  /** The share of [from, to) spent on each surface: from the pose it started in and each change after. */
+  function shares(start: Pose, changes: Run["changes"], from: number, to: number): Record<string, number> {
+    const time: Record<string, number> = {};
+    let surface = start.surface;
+    let t = from;
+    for (const c of changes) {
+      time[surface] = (time[surface] ?? 0) + (c.t - t);
+      ({ surface } = c.pose);
+      t = c.t;
+    }
+    time[surface] = (time[surface] ?? 0) + (to - t);
+    return Object.fromEntries(Object.entries(time).map(([k, v]) => [k, v / (to - from)]));
+  }
+
+  /**
+   * A made-up song's levels (synthetic, seeded): mostly loud, with medium and quiet passages, and (`muted`) now and
+   * then a muted moment.
+   */
+  function song(seed: number, ms: number, muted = true): { t: number; level: Loudness }[] {
+    let s = seed >>> 0;
+    const rand = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+    const span: Record<Loudness, [number, number]> = { loud: [20_000, 120_000], medium: [3000, 15_000], quiet: [3000, 60_000], silent: [2000, 10_000] };
+    const out: { t: number; level: Loudness }[] = [];
+    let level: Loudness = "loud";
+    for (let t = 0; t < ms; ) {
+      out.push({ t, level });
+      const [lo, hi] = span[level];
+      t += lo + Math.floor(rand() * (hi - lo));
+      const r = rand();
+      if (level === "loud") level = r < 0.45 ? "medium" : r < 0.9 || !muted ? "quiet" : "silent";
+      else if (level === "silent") level = "loud";
+      else level = r < 0.6 ? "loud" : level === "quiet" ? "medium" : "quiet";
+    }
+    return out;
+  }
+
+  it("with no level it lives as it did: a world without one and one with it unset are the same world", () => {
+    const skin = SKINS.pilcrow;
+    const a = run(skin, around, createBrain(skin, around, 0, 4), 0, 20 * MINUTE).changes;
+    const unset: World = { ...around, loudness: undefined };
+    const b = run(skin, unset, createBrain(skin, unset, 0, 4), 0, 20 * MINUTE).changes;
+    expect(b).toEqual(a);
+  });
+
+  for (const skin of skins) {
+    it(`${skin.id}: loud, it roams the outline far more than with no level, within the budget`, () => {
+      const off = { before: 0, loud: 0 };
+      const surfaces = new Set<string>();
+      for (const seed of [1, 2, 3]) {
+        for (const [k, w] of [
+          ["before", around],
+          ["loud", hearing(around, "loud")],
+        ] as const) {
+          const start = createBrain(skin, w, 0, seed);
+          const { changes } = run(skin, w, start, 0, 60 * MINUTE);
+          expect(busiestMinute(changes.map((c) => c.t)), `${k} seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
+          off[k] += 1 - (shares(pose(start), changes, 0, 60 * MINUTE).top ?? 0);
+          if (k === "loud") for (const c of changes) surfaces.add(c.pose.surface);
+        }
+      }
+      expect(off.loud / 3, "loud: share of the hour off the top").toBeGreaterThan(0.15);
+      expect(off.loud, "loud against no level").toBeGreaterThan(2 * off.before);
+      expect([...surfaces].sort(), "every surface").toEqual(["bottom", "left", "right", "top"]);
+    });
+  }
+
+  it("medium: from a side or the bottom it goes back to a floor, then keeps to it: no corner, no door", () => {
+    for (const skin of skins)
+      for (const off of ["left", "right", "bottom"] as const)
+        for (const seed of [1, 2]) {
+          const loud = hearing(shelfWorld, "loud");
+          const medium = hearing(shelfWorld, "medium");
+          const reached = runUntil(skin, loud, createBrain(skin, loud, 0, seed), 6 * 60 * MINUTE, (p) => p.surface === off)!;
+          expect(reached, `${skin.id} seed ${seed}: reached ${off}`).not.toBeNull();
+          const b = setWorld(reached.brain, skin, loud, medium, reached.t + 1);
+          const { changes } = run(skin, medium, b, reached.t + 1, reached.t + 60 * MINUTE);
+          const back = changes.findIndex((c) => FLOORS.includes(c.pose.surface));
+          expect(back, `${skin.id} ${off} seed ${seed}: back on a floor`).toBeGreaterThanOrEqual(0);
+          expect(changes[back].t - reached.t, `${skin.id} ${off} seed ${seed}: soon`).toBeLessThan(2 * MINUTE);
+          const floor = changes[back].pose.surface;
+          const strays = changes.slice(back).filter((c) => c.pose.surface !== floor);
+          expect(
+            strays.map((c) => `${c.pose.animation}@${c.pose.surface}`),
+            `${skin.id} ${off} seed ${seed}: it stays on the ${floor}`,
+          ).toEqual([]);
+          expect(busiestMinute(changes.map((c) => c.t))).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
+        }
+  });
+
+  it("medium: calmer than loud on its floor, with short walks", () => {
+    for (const skin of skins) {
+      const walked = (w: World) => {
+        const { changes } = run(skin, w, createBrain(skin, w, 0, 6), 0, 60 * MINUTE);
+        let px = 0;
+        for (let i = 1; i < changes.length; i++) if (changes[i].pose.animation === "walk") px += Math.abs(changes[i].pose.x - changes[i - 1].pose.x);
+        return px;
+      };
+      expect(walked(hearing(playing, "medium")) * 4, `${skin.id}: art px walked in an hour, medium against loud`).toBeLessThan(
+        walked(hearing(playing, "loud")),
+      );
+    }
+  });
+
+  it("quiet: from every surface it heads for its shelf, gets there within 2.5 minutes, and sits there still", () => {
+    // After loud music the last minute's budget is nearly spent, so the trip goes as fast as those changes age out.
+    // The longest is from the bottom's right end: up that side, along the top, down to the door, ~2 minutes for the
+    // species over 20 seeds (DECISIONS.md, B2a). The test dummy moves 1 art px a frame, half the species' stride, so
+    // its trips take twice as long.
+    const most = (skin: Skin) => (skin.id === "test-dummy" ? 5 : 2.5) * MINUTE;
+    for (const skin of skins)
+      for (const from of ["top", "left", "right", "bottom", "shelf"] as const)
+        for (const seed of [1, 2]) {
+          const loud = hearing(shelfWorld, "loud");
+          const quiet = hearing(shelfWorld, "quiet");
+          const reached = runUntil(skin, loud, createBrain(skin, loud, 0, seed), 6 * 60 * MINUTE, (p) => p.surface === from)!;
+          expect(reached, `${skin.id} seed ${seed}: reached ${from}`).not.toBeNull();
+          const t0 = reached.t + 1;
+          const b = setWorld(reached.brain, skin, loud, quiet, t0);
+          const { changes, brain } = run(skin, quiet, b, t0, t0 + 20 * MINUTE);
+          const there = from === "shelf" ? t0 : changes.find((c) => c.pose.surface === "shelf")?.t;
+          expect(there, `${skin.id} from ${from}, seed ${seed}: got there`).toBeDefined();
+          expect(there! - t0, `${skin.id} from ${from}, seed ${seed}: how long`).toBeLessThan(most(skin));
+          // Once there, it stays and sits: after the step in and a short idle, only its sit (and the sit's blink).
+          const settled = changes.filter((c) => c.t > there! + 5000);
+          expect(new Set(settled.map((c) => `${c.pose.animation}@${c.pose.surface}`)), `${skin.id} from ${from}`).toEqual(new Set(["sit@shelf"]));
+          expect(pose(brain)).toMatchObject({ surface: "shelf", animation: "sit" });
+          // Every walk on the top is towards the shelf's door (the left).
+          for (let i = 1; i < changes.length; i++) {
+            const [prev, p] = [changes[i - 1].pose, changes[i].pose];
+            if (prev.surface === "top" && p.surface === "top" && p.animation === "walk" && prev.animation === "walk")
+              expect(p.x, `${skin.id} from ${from}: walking to the door`).toBeLessThanOrEqual(prev.x);
+          }
+        }
+  });
+
+  it("quiet without a shelf: back on the top it sits, and where its legs would hang over a part it stands", () => {
+    for (const skin of skins) {
+      const loud = hearing(around, "loud");
+      const quiet = hearing(around, "quiet");
+      const reached = runUntil(skin, loud, createBrain(skin, loud, 0, 3), 6 * 60 * MINUTE, (p) => p.surface === "right")!;
+      const b = setWorld(reached.brain, skin, loud, quiet, reached.t + 1);
+      const { changes, brain } = run(skin, quiet, b, reached.t + 1, reached.t + 10 * MINUTE);
+      const top = changes.findIndex((c) => c.pose.surface === "top");
+      expect(top, skin.id).toBeGreaterThanOrEqual(0);
+      for (const c of changes.slice(top)) expect(["idle", "sit"], `${skin.id}: still on the top`).toContain(c.pose.animation);
+      expect(pose(brain), skin.id).toMatchObject({ surface: "top", animation: "sit" });
+
+      // Over a part (the noSit range 20–40), quiet, it doesn't walk off it: it stands there.
+      const over: Brain = { ...createBrain(skin, quiet, 0, 1), x: 30 };
+      const stood = run(skin, quiet, over, 0, 10 * MINUTE);
+      expect(new Set(stood.changes.map((c) => `${c.pose.animation}@${c.pose.x}`)), skin.id).toEqual(new Set(["idle@30"]));
+    }
+  });
+
+  it("muted while it plays, it dozes as if the music had stopped: asleep a few seconds later, still off a floor", () => {
+    for (const skin of skins) {
+      const loud = hearing(playing, "loud");
+      const muted = hearing(playing, "silent");
+      const awake = run(skin, loud, createBrain(skin, loud, 0, 5), 0, MINUTE).brain;
+      const b = setWorld(awake, skin, loud, muted, MINUTE);
+      const { changes, brain } = run(skin, muted, b, MINUTE, 3 * MINUTE);
+      expect(changes.find((c) => c.pose.animation === "sleep")!.t, skin.id).toBe(MINUTE + DROWSY_MS);
+      expect(nextChangeAt(brain, skin, muted), `${skin.id}: still until it hears something`).toBeNull();
+      expect(trackChanged(brain, skin, muted, 3 * MINUTE), "a new track it can't hear: no reaction").toBe(brain);
+      expect(pose(setWorld(brain, skin, muted, hearing(playing, "quiet"), 3 * MINUTE)).animation, `${skin.id}: wakes`).toBe("wake");
+
+      const outline = hearing(around, "loud");
+      const side = runUntil(skin, outline, createBrain(skin, outline, 0, 2), 6 * 60 * MINUTE, (p) => p.surface === "left" || p.surface === "right")!;
+      const held = setWorld(side.brain, skin, outline, hearing(around, "silent"), side.t + 1);
+      expect(nextChangeAt(held, skin, hearing(around, "silent")), `${skin.id}: holds on the side`).toBeNull();
+    }
+  });
+
+  it("B: it perks up as the music rises into loud and sits down as it drops to quiet, at most once in 20 s", () => {
+    for (const skin of skins) {
+      const w = (l: Loudness) => hearing(playing, l);
+      const idle = runUntil(skin, w("medium"), createBrain(skin, w("medium"), 0, 3), 30 * MINUTE, (p) => p.animation === "idle")!;
+      let t = idle.t + 10;
+      let b = setWorld(idle.brain, skin, w("medium"), w("loud"), t);
+      expect(pose(b).animation, `${skin.id}: rising into loud`).toBe("react");
+      // Within 20 s, a drop to quiet isn't noticed: the pose holds.
+      b = run(skin, w("loud"), b, t, t + 5000).brain;
+      t += 5000;
+      const before = pose(b);
+      b = setWorld(b, skin, w("loud"), w("quiet"), t);
+      expect(pose(b), `${skin.id}: too soon`).toEqual(before);
+      // 20 s after the last one, idle, the drop sits it down.
+      const ready = runUntil(skin, w("quiet"), b, t + 10 * MINUTE, (p) => p.animation === "idle")!;
+      t = Math.max(ready.t, idle.t + 10 + NOTICE_MS) + 1;
+      b = setWorld(setWorld(ready.brain, skin, w("quiet"), w("medium"), t - 1), skin, w("medium"), w("quiet"), t);
+      expect(pose(b).animation, `${skin.id}: dropping to quiet`).toBe("sit");
+      // A new track's reaction counts too: a rise right after it isn't noticed.
+      const later = runUntil(skin, w("quiet"), b, t + 10 * MINUTE, (p) => p.animation === "sit" && p.frame === 0)!;
+      t = later.t + NOTICE_MS;
+      let c = trackChanged(setWorld(later.brain, skin, w("quiet"), w("medium"), t), skin, w("medium"), t + 1);
+      expect(pose(c).animation).toBe("react");
+      c = run(skin, w("medium"), c, t + 1, t + 3000).brain;
+      const settled = pose(c);
+      c = setWorld(c, skin, w("medium"), w("loud"), t + 3000);
+      expect(pose(c), `${skin.id}: a rise 3 s after a new track`).toEqual(settled);
+    }
+  });
+
+  it("a new level changes what it does next, never the move it's in: only B's reactions change its pose", () => {
+    for (const skin of skins)
+      for (const seed of [1, 2, 3]) {
+        const levels = song(seed, 60 * MINUTE);
+        let b = createBrain(skin, hearing(shelfWorld, "loud"), 0, seed);
+        for (let i = 1; i < levels.length; i++) {
+          const prev = hearing(shelfWorld, levels[i - 1].level);
+          const next = hearing(shelfWorld, levels[i].level);
+          b = run(skin, prev, b, levels[i - 1].t, levels[i].t).brain;
+          const before = pose(b);
+          b = setWorld(b, skin, prev, next, levels[i].t);
+          const after = pose(b);
+          if (key(after) === key(before)) continue;
+          const reaction = (after.animation === "react" || after.animation === "sit") && after.surface === before.surface && after.x === before.x;
+          // Into or out of silence it's the music stopping or starting: its rest frame, or waking, as with a pause.
+          const silence = levels[i].level === "silent" || levels[i - 1].level === "silent";
+          expect(reaction || silence, `${skin.id} seed ${seed}: ${levels[i - 1].level} → ${levels[i].level}: ${key(before)} → ${key(after)}`).toBe(true);
+        }
+      }
+  });
+
+  it("hours of a song's changing levels: within the budget, on the card, on and off surfaces only at corners and doors", () => {
+    // No muted moments here: waking, like a new track's reaction, always happens, over the budget if need be.
+    for (const skin of skins)
+      for (const seed of [1, 2, 3]) {
+        const end = 3 * 60 * MINUTE;
+        const levels = song(seed * 31, end, false);
+        const first = createBrain(skin, hearing(shelfWorld, "loud"), 0, seed);
+        let b = first;
+        const all: Run["changes"] = [];
+        let home = 0;
+        for (let i = 0; i < levels.length; i++) {
+          const w = hearing(shelfWorld, levels[i].level);
+          if (i) b = setWorld(b, skin, hearing(shelfWorld, levels[i - 1].level), w, levels[i].t);
+          const r = run(skin, w, b, levels[i].t, levels[i + 1]?.t ?? end);
+          b = r.brain;
+          all.push(...r.changes);
+          if (levels[i].level === "quiet" && pose(b).surface === "shelf") home++;
+        }
+        expect(busiestMinute(all.map((c) => c.t)), `${skin.id} seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
+        let prev = pose(first);
+        for (const { pose: p } of all) {
+          expect(p.x, `${skin.id} seed ${seed}: on the ${p.surface}`).toBeGreaterThanOrEqual(0);
+          expect(p.x, `${skin.id} seed ${seed}: on the ${p.surface}`).toBeLessThan(lengths[p.surface]);
+          if (p.surface !== prev.surface) {
+            const move = MOVES[`${prev.surface}>${p.surface}`];
+            expect(move, `${skin.id} seed ${seed}: ${prev.surface} → ${p.surface}`).toBeDefined();
+            expect([prev.x, p.x], `${skin.id} seed ${seed}: ${prev.surface} → ${p.surface}`).toEqual(move);
+          }
+          prev = p;
+        }
+        expect(home, `${skin.id} seed ${seed}: quiet passages it ended on its shelf`).toBeGreaterThan(0);
+      }
+  });
+
+  it("paused, the level it last heard changes nothing: it falls asleep, sleeps its loops and holds still", () => {
+    for (const skin of skins) {
+      const quiet = hearing(shelfWorld, "quiet");
+      const awake = run(skin, quiet, createBrain(skin, quiet, 0, 7), 0, 10 * MINUTE).brain;
+      const paused: World = { ...quiet, playing: false };
+      const { changes, brain } = run(skin, paused, setWorld(awake, skin, quiet, paused, 10 * MINUTE), 10 * MINUTE, 20 * MINUTE);
+      const sleep = changes.filter((c) => c.pose.animation === "sleep");
+      expect(sleep.length, `${skin.id}: its sleep loops, as before`).toBe(1 + SLEEP_LOOPS * skin.animations.sleep.frames.length);
+      expect(nextChangeAt(brain, skin, paused), `${skin.id}: then still`).toBeNull();
+    }
+  });
+
+  it("under reduced motion a level changes nothing; muted, it falls asleep", () => {
+    for (const skin of skins) {
+      const still: World = { ...hearing(playing, "loud"), reducedMotion: true };
+      const b = createBrain(skin, still, 0, 2);
+      for (const l of ["medium", "quiet", "loud"] as const) {
+        const next = setWorld(b, skin, still, { ...still, loudness: l }, 1000);
+        expect(pose(next), `${skin.id}: ${l}`).toEqual(pose(b));
+        expect(nextChangeAt(next, skin, { ...still, loudness: l })).toBeNull();
+      }
+      const muted: World = { ...still, loudness: "silent" };
+      const { changes } = run(skin, muted, setWorld(b, skin, still, muted, 1000), 1000, 10 * MINUTE);
+      expect(changes.map((c) => c.pose.animation), skin.id).toEqual(["sleep"]);
+    }
+  });
+
+  it("each level's temper is a temper: ranges in order, chances between 0 and 1", () => {
+    for (const [level, t] of Object.entries(TEMPERS)) {
+      for (const r of [t.idle, t.sit, t.walk, t.hold, t.hang]) expect(r[0], level).toBeLessThanOrEqual(r[1]);
+      for (const c of [t.corner, t.doorCorner, t.stepIn, t.stepOut]) expect(c >= 0 && c <= 1, level).toBe(true);
+    }
   });
 });

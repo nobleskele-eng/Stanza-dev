@@ -20,6 +20,7 @@ import {
   type Pose,
   type World,
 } from "./brain";
+import type { Loudness } from "../types/player";
 import type { Shelf } from "./measure";
 import { artPixelPx, spriteBoxPx } from "./pixel";
 import { carryPoint, edgeLength, landingFor, noSitRanges, placeAround, type EdgeBox, type Outline } from "./place";
@@ -54,6 +55,7 @@ export function Companion({
   skin,
   palette = "default",
   playing,
+  loudness,
   trackKey,
   edge,
   outline,
@@ -69,6 +71,8 @@ export function Companion({
   skin: Skin;
   palette?: string;
   playing: boolean;
+  /** What it hears while the music plays (B2a: it roams, calms down or settles by it). Absent: as before B2. */
+  loudness?: Loudness;
   /** Changes when a new track starts (the creature reacts). */
   trackKey: string;
   /** The edge it lives on, in its positioned container's CSS px. Keep `left` and `top` on whole device px. */
@@ -118,11 +122,12 @@ export function Companion({
     () => ({
       playing,
       reducedMotion,
+      ...(loudness ? { loudness } : {}),
       edge: { length, noSit: noSitRanges(skin, JSON.parse(blockedKey), px) },
       ...(side ? { around: { side, bottom } } : {}),
       ...(side && shelfKey ? { shelf: JSON.parse(shelfKey) } : {}),
     }),
-    [playing, reducedMotion, length, blockedKey, skin, px, side, bottom, shelfKey],
+    [playing, loudness, reducedMotion, length, blockedKey, skin, px, side, bottom, shelfKey],
   );
 
   const brain = useRef<Brain | null>(null);
