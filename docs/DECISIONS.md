@@ -5045,3 +5045,34 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
   - PLAN.md §3's state model lacked `volume` (S5) and the `lyrics` capability (S6). They're added, with `loudness`.
 - **Next:** B2a, what the pet does with the level, in the lab. How it acts is your call: your references, or a sheet
   of options, first.
+
+## 2026-11-20 — B2a design round: what the pet does with the level (a sheet of options)
+
+- **Your ask:** "Yes, show options", to "Next is how the pet reacts to the music: see a sheet of options first?"
+- **The sheet:** https://claude.ai/artifact/7ZtmrTATu9vVPoT6fg4PDL (private to you). Its source is
+  `docs/design/b2a-hearing-options.html`.
+  - Your 12-minute P2a session as the app hears it: the level by `hearing.rs`'s rule, with track numbers only.
+    Option B's reactions are marked on it.
+  - The pet's real frames (pilcrow, default palette), played on their own timings. They hold still under reduced
+    motion.
+- **The options:**
+  - **A, calmer when the music is soft.**
+    - Loud is today's pet.
+    - Medium is calmer: longer idles and sits, shorter walks, no climbing.
+    - Quiet: it sits still. Muted while playing: it dozes.
+    - No new art, never more CPU than today. On your session: as today 81% of the time, calmer 7%, sitting 10%.
+  - **B, it notices the changes.**
+    - Rising into loud: the track-change reaction. Dropping to quiet: it sits down.
+    - At most one reaction every 20 s.
+    - No new art. On your session: 8 reactions, 6 of them in track 2, none in track 1.
+  - **C, bolder when the music is loud.**
+    - Loud: the outline (corners, climbs, hangs). Medium: the top. Quiet: the shelf, or sitting.
+    - More CPU when loud (climbing is steps), within the budget. On your session: on the outline 81% of the time.
+  - **D, a listening pose for quiet passages.** That's new art (one pose for each of the 3 creatures), so it starts
+    with your references.
+  - **Mixes:** A and B fit together. C replaces A's loud behaviour. D joins any of them.
+- **My suggestion:** A with B. Both use real moves only, cost no extra CPU, and every reaction has a cause you can hear.
+- **Not in any option:** dancing in time. That needs the beat tracker, a later B2 step.
+- **Checked:** Playwright rendered the page at desktop and phone widths, light and dark: no console errors, no sideways
+  scroll. One pass of fixes for the timeline's labels at phone width.
+- **Waiting for:** your pick.

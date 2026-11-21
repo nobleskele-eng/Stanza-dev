@@ -1,0 +1,479 @@
+<title>Pet hearing options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column. Your session's loudness comes first, as a track-by-track band; each option points
+   back to it with what it would have done. Colour is the pet's own red (option letters) and one blue ramp (levels). */
+:root {
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --ink: #16181b;
+  --ink-2: #4b5159;
+  --ink-3: #79808a;
+  --rule: #dde1e6;
+  --quiet: #86b6ef;
+  --medium: #3987e5;
+  --loud: #184f95;
+  --silent: #aeb3ba;
+  --accent: #c8321f;
+  --accent-ink: #ffffff;
+  --stage: #eef0f3;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111315; --surface: #1a1d20; --ink: #eef0f2; --ink-2: #b8bec6; --ink-3: #8b929b; --rule: #2c3136;
+    --quiet: #184f95; --medium: #3987e5; --loud: #9ec5f4; --silent: #555b63;
+    --accent: #f0624f; --accent-ink: #16181b; --stage: #23272b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111315; --surface: #1a1d20; --ink: #eef0f2; --ink-2: #b8bec6; --ink-3: #8b929b; --rule: #2c3136;
+  --quiet: #184f95; --medium: #3987e5; --loud: #9ec5f4; --silent: #555b63;
+  --accent: #f0624f; --accent-ink: #16181b; --stage: #23272b;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--body); }
+.page {
+  max-width: 880px; margin: 0 auto; display: grid; gap: 44px;
+  padding-block: 40px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h1, h2, h3 { font-family: var(--display); font-weight: 600; text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: 34px; letter-spacing: -0.01em; }
+h2 { font-size: 22px; }
+h3 { font-size: 19px; }
+p { margin: 0; max-width: 66ch; }
+.eyebrow { font: 500 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.intro { display: grid; gap: 14px; }
+.lede { font-size: 17px; color: var(--ink-2); }
+section { display: grid; gap: 16px; min-width: 0; }
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 20px; display: grid; gap: 14px; min-width: 0; }
+.muted { color: var(--ink-2); }
+.small { font-size: 13px; }
+
+/* The session band */
+.chart { display: grid; gap: 6px; min-width: 0; }
+.row { position: relative; }
+.tracks { height: 18px; }
+.track-label { position: absolute; top: 0; font: 500 12px var(--mono); color: var(--ink-2); white-space: nowrap; padding-left: 4px; }
+.band { height: 34px; border-radius: 4px; overflow: hidden; background: var(--surface); }
+.seg { position: absolute; top: 0; bottom: 0; min-width: 2px; }
+.seg + .seg { box-shadow: inset 1px 0 0 var(--surface); }
+.seg.loud { background: var(--loud); }
+.seg.medium { background: var(--medium); }
+.seg.quiet { background: var(--quiet); }
+.seg.silent { background: repeating-linear-gradient(135deg, var(--silent) 0 2px, transparent 2px 6px); }
+.boundary { position: absolute; top: 0; height: 64px; border-left: 1px dashed var(--ink-3); pointer-events: none; }
+.marks { height: 20px; }
+.mark { position: absolute; top: 2px; transform: translateX(-50%); font-size: 11px; line-height: 1; color: var(--ink); }
+.marks-label { position: absolute; right: 0; top: 3px; font: 11px var(--mono); color: var(--ink-3); }
+.axis { height: 16px; font: 12px var(--mono); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.tick { position: absolute; transform: translateX(-50%); }
+.tick:first-child { transform: none; }
+.tick:last-child { transform: translateX(-100%); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--ink-2); }
+.key { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 14px; height: 14px; border-radius: 3px; display: inline-block; flex: none; }
+.swatch.loud { background: var(--loud); }
+.swatch.medium { background: var(--medium); }
+.swatch.quiet { background: var(--quiet); }
+.swatch.rest { box-shadow: inset 0 0 0 1px var(--ink-3); }
+.swatch.silent { background: repeating-linear-gradient(135deg, var(--silent) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--silent); }
+.stats { display: flex; flex-wrap: wrap; gap: 8px 22px; font: 13px var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.stats b { color: var(--ink); font-weight: 500; }
+.tip {
+  position: fixed; z-index: 5; pointer-events: none; background: var(--ink); color: var(--surface);
+  font: 12px var(--mono); padding: 5px 8px; border-radius: 4px; white-space: nowrap;
+}
+
+/* Options */
+.options { display: grid; gap: 20px; }
+.option { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 24px; display: grid; gap: 18px; min-width: 0; }
+.option-head { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: start; }
+.letter {
+  grid-row: span 2; width: 34px; height: 34px; border-radius: 4px; background: var(--accent); color: var(--accent-ink);
+  font: 600 18px var(--display); display: grid; place-items: center;
+}
+.option-head p { color: var(--ink-2); }
+.poses { display: flex; flex-wrap: wrap; gap: 12px; }
+.pose { margin: 0; display: grid; gap: 6px; }
+.stage { width: 132px; height: 84px; background: var(--stage); border-radius: 6px; position: relative; overflow: hidden; }
+.stage.wide { width: 200px; }
+.stage svg { position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); width: 64px; height: 64px; }
+.stage.wide svg { left: 8px; transform: none; }
+.stage::after { content: ""; position: absolute; background: var(--ink-3); }
+.stage.floor::after { left: 8px; right: 8px; bottom: 4px; height: 2px; }
+.stage.ceiling::after { left: 8px; right: 8px; top: 4px; height: 2px; }
+.stage.ceiling svg { top: 6px; bottom: auto; }
+.stage.wall::after { top: 8px; bottom: 8px; right: 14px; width: 2px; }
+.stage.wall svg { left: auto; right: 8px; transform: none; bottom: 10px; }
+.stage.empty::after { display: none; }
+.stage.empty { display: grid; place-items: center; border: 1px dashed var(--ink-3); background: transparent; }
+.stage.empty span { font: 12px var(--mono); color: var(--ink-3); text-align: center; padding: 0 10px; }
+.pose figcaption { font: 12px var(--mono); color: var(--ink-2); }
+.rules { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; margin: 0; }
+.rules dt { font: 500 13px var(--mono); display: flex; align-items: center; gap: 8px; padding-top: 1px; white-space: nowrap; }
+.rules dd { margin: 0; min-width: 0; }
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.fact { border-top: 1px solid var(--rule); padding-top: 8px; display: grid; gap: 2px; min-width: 0; }
+.fact span { font: 11px var(--mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-3); }
+.fact div { font-size: 14px; }
+.watch { font-size: 14px; color: var(--ink-2); }
+.watch b { color: var(--ink); font-weight: 600; }
+.pick { border-left: 3px solid var(--accent); padding-left: 16px; display: grid; gap: 10px; }
+details { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 20px; }
+summary { cursor: pointer; font-weight: 500; }
+summary:focus-visible, .letter:focus-visible { outline: 2px solid var(--medium); outline-offset: 2px; }
+.table-wrap { overflow-x: auto; margin-top: 12px; }
+table { border-collapse: collapse; font: 13px var(--mono); font-variant-numeric: tabular-nums; min-width: 360px; }
+th, td { text-align: left; padding: 4px 18px 4px 0; border-bottom: 1px solid var(--rule); }
+th { color: var(--ink-3); font-weight: 500; }
+footer { font-size: 13px; color: var(--ink-3); display: grid; gap: 4px; }
+@media (max-width: 560px) {
+  h1 { font-size: 27px; }
+  .facts { grid-template-columns: minmax(0, 1fr); }
+  .rules { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+  .rules dd { margin-bottom: 8px; }
+  .stage, .stage.wide { width: 136px; }
+  .option { padding: 18px; }
+  .track-label .word, .tick.minor, .marks-label { display: none; }
+}
+</style>
+
+<div class="page">
+  <header class="intro">
+    <div class="eyebrow">Stanza · B2a · design round</div>
+    <h1>What should the pet do with your music?</h1>
+    <p class="lede">Since this evening the app hears Spotify as a slow level: silent, quiet, medium or loud, which changes every
+      few seconds to every minute or so. The pet doesn't use it yet. Here are four ways it could, built only from moves it
+      already has (and one new pose). Pick one, a mix, or none.</p>
+  </header>
+
+  <section aria-labelledby="session-title">
+    <h2 id="session-title">Your 12 minutes, as the app hears them</h2>
+    <div class="panel">
+      <p class="muted small">The recording you made for the loudness test: four tracks, numbered here, with no titles kept.
+        Each colour is one level, as the app's own rule names it.</p>
+      <div class="chart" id="chart" role="img" aria-label="Loudness levels over 12 minutes and 11 seconds, by track"></div>
+      <div class="legend" id="legend"></div>
+      <div class="stats" id="stats"></div>
+      <p class="small muted">It hears how loud the music is, never the beat. Dancing in time needs the beat tracker, a later
+        step: three of your four tracks had a steady beat.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="options-title">
+    <h2 id="options-title">Four options</h2>
+    <div class="options" id="options"></div>
+    <p class="muted">A and B work together: A sets how much it moves, B adds the moments it notices. C would replace A's
+      loud behaviour. D can join any of them.</p>
+  </section>
+
+  <section class="pick" aria-labelledby="pick-title">
+    <h2 id="pick-title">My suggestion: A with B</h2>
+    <p>Both use moves it already has, cost no more than today, and everything they do has a cause you can hear: it settles
+      when the music goes soft and perks up when it lifts. C would make most of your music climbing time, and D needs new
+      art, starting with your references.</p>
+    <p><b>Reply in the chat</b> with the letters you want (for example "A and B"), what to change, or none.</p>
+  </section>
+
+  <details>
+    <summary>The levels as a table</summary>
+    <div class="table-wrap"><table id="table"><thead><tr><th>From</th><th>To</th><th>Track</th><th>Level</th></tr></thead><tbody></tbody></table></div>
+  </details>
+
+  <footer>
+    <div>Levels: the app's rule (hearing.rs, B2 step 1) replayed on the P2a recording of 20 November 2026.</div>
+    <div>Sprites: your pet, pilcrow in its default palette, drawn from its real frames. Under reduced motion they hold still.</div>
+  </footer>
+</div>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+const PET = {"grid":16,"anchor":{"x":10,"y":14},"palette":["#e0412f","#a8261c","#fff8ec","#24141a","#f2b134"],"animations":{"idle":{"fps":1,"loop":true,"durations":[2800,160],"frames":[["................","................","................","...1111111111...","..11111111.22...","..11113411.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...","........11.22...","........11.22...","........11.22...","........11.22...","................"],["................","................","................","...1111111111...","..11111111.22...","..11112211.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...","........11.22...","........11.22...","........11.22...","........11.22...","................"]]},"walk":{"fps":4,"loop":true,"durations":null,"frames":[["................","................","................","...1111111111...","..11111111.22...","..11113411.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...","........11.22...","........11..22..","........11..22..","........11......","................"],["................","................","................","...1111111111...","..11111111.22...","..11113411.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...",".......11..22...",".......11..22...","......11...22...","...........22...","................"]]},"sit":{"fps":1,"loop":true,"durations":[3200,160],"frames":[["................","................","................","...1111111111...","..11111111.22...","..11113411.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........1111222.","..........11.22.","..........11.22.","..........11.22.","................","................"],["................","................","................","...1111111111...","..11111111.22...","..11112211.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........1111222.","..........11.22.","..........11.22.","..........11.22.","................","................"]]},"climb":{"fps":3,"loop":true,"durations":null,"frames":[["................","................","............22..","...12222222222..","...122222222....","...1............","...111111111111.","...111111111111.","...1141111......","...1131112......","...1111112......","...1111122......","...111122.......","....1122........","................","................"],["................","................","................","...122222222222.","...122222222222.","...1............","...11111111.....","...1111111111...","...1141111.111..","...1131112...1..","...1111112......","...1111122......","...111122.......","....1122........","................","................"]]},"hang":{"fps":1,"loop":true,"durations":[1400,1400],"frames":[[".......11..22...","........11.22...","........11.22...","........11.22...","........11.22...","....222111.22...","...2211111.22...","..22111111.22...","..21111111.22...","..11113411.22...","..11111111.22...","...1111111111...","................","................","................","................"],[".......11..22...","........11.22...","........11.22...","........11.22...","........11.22...",".....222111.22..","....2211111.22..","...22111111.22..","...21111111.22..","...11113411.22..","...11111111.22..","....1111111111..","................","................","................","................"]]},"sleep":{"fps":1,"loop":true,"durations":[4000,4000],"frames":[["................","................",".............555","...............5","..............5.",".............555","...1111111111...","..11111111.22...","..11112211.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...","........11.22...","................"],[".............555","...............5","..............5.",".............555","................","................","...1111111111...","..11111111.22...","..11112211.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...","........11.22...","................"]]},"react":{"fps":2,"loop":false,"durations":[250,700,250],"frames":[["................","................","...1111111111...","..11111111.22...","..11113411.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...","........11.22...","........11.22...","........11.22...","........11.22...","................","................"],["................","............5.5.","...........55555","............555.",".............5..","................","...1111111111...","..11111111.22...","..11113411.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...",".......11..22...","................"],["................","................","................","...1111111111...","..11111111.22...","..11113411.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...","........11.22...","........11.22...","........11.22...","........11.22...","................"]]}}};
+const SESSION = {"seconds":731,"segments":[{"from":0,"to":1009,"level":"silent"},{"from":1009,"to":52247,"level":"loud"},{"from":52247,"to":64727,"level":"silent"},{"from":64727,"to":139966,"level":"loud"},{"from":139966,"to":143027,"level":"quiet"},{"from":143027,"to":153887,"level":"medium"},{"from":153887,"to":155926,"level":"quiet"},{"from":155926,"to":163367,"level":"medium"},{"from":163367,"to":191536,"level":"loud"},{"from":191536,"to":198596,"level":"medium"},{"from":198596,"to":202136,"level":"loud"},{"from":202136,"to":208858,"level":"medium"},{"from":208858,"to":261286,"level":"loud"},{"from":261286,"to":262486,"level":"medium"},{"from":262486,"to":294674,"level":"quiet"},{"from":294674,"to":298754,"level":"medium"},{"from":298754,"to":331094,"level":"loud"},{"from":331094,"to":361994,"level":"quiet"},{"from":361994,"to":368774,"level":"medium"},{"from":368774,"to":581214,"level":"loud"},{"from":581214,"to":582414,"level":"medium"},{"from":582414,"to":587514,"level":"quiet"},{"from":587514,"to":595975,"level":"medium"},{"from":595975,"to":731034,"level":"loud"}],"tracks":[{"n":1,"from":0,"to":102687},{"n":2,"from":102687,"to":359434},{"n":3,"from":359434,"to":580634},{"n":4,"from":580634,"to":731034}],"pause":{"from":52226,"to":63247},"reactions":[{"t":139966,"kind":"settles"},{"t":163367,"kind":"perks up"},{"t":198596,"kind":"perks up"},{"t":262486,"kind":"settles"},{"t":298754,"kind":"perks up"},{"t":331094,"kind":"settles"},{"t":368774,"kind":"perks up"},{"t":582414,"kind":"settles"}],"shares":{"silent":1.8,"quiet":10,"medium":7.4,"loud":80.8},"changes":23};
+const LEVEL_NAME = { silent: "silent", quiet: "quiet", medium: "medium", loud: "loud" };
+const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const total = SESSION.seconds * 1000;
+const pct = (ms) => `${(100 * ms) / total}%`;
+const clock = (ms) => {
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+const trackAt = (ms) => (SESSION.tracks.find((t) => ms >= t.from && ms < t.to) ?? SESSION.tracks.at(-1)).n;
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+
+// --- The session band -------------------------------------------------------------------------------------------
+const chart = document.getElementById("chart");
+const tracksRow = el("div", "row tracks");
+for (const t of SESSION.tracks) {
+  const label = el("div", "track-label");
+  label.append(el("span", "word", "Track "), document.createTextNode(String(t.n)));
+  label.style.left = pct(t.from);
+  tracksRow.append(label);
+}
+const bandWrap = el("div", "row");
+const band = el("div", "row band");
+const tip = document.getElementById("tip");
+for (const s of SESSION.segments) {
+  const seg = el("div", `seg ${s.level}`);
+  seg.style.left = pct(s.from);
+  seg.style.width = pct(s.to - s.from);
+  const paused = SESSION.pause && s.level === "silent" && s.from >= SESSION.pause.from - 2000 && s.to <= SESSION.pause.to + 3000;
+  const text = `Track ${trackAt(s.from)} · ${clock(s.from)}–${clock(s.to)} · ${LEVEL_NAME[s.level]}${paused ? " (your pause)" : ""}`;
+  seg.addEventListener("pointermove", (e) => {
+    tip.textContent = text;
+    tip.hidden = false;
+    const w = tip.offsetWidth;
+    tip.style.left = `${Math.min(window.innerWidth - w - 8, Math.max(8, e.clientX - w / 2))}px`;
+    tip.style.top = `${e.clientY - 34}px`;
+  });
+  seg.addEventListener("pointerleave", () => (tip.hidden = true));
+  band.append(seg);
+}
+bandWrap.append(band);
+for (const t of SESSION.tracks.slice(1)) {
+  const b = el("div", "boundary");
+  b.style.left = pct(t.from);
+  b.style.top = "-18px";
+  bandWrap.append(b);
+}
+const marks = el("div", "row marks");
+for (const r of SESSION.reactions) {
+  const m = el("div", "mark", r.kind === "perks up" ? "▲" : "▼");
+  m.style.left = pct(r.t);
+  m.title = `B: ${r.kind} at ${clock(r.t)}`;
+  marks.append(m);
+}
+marks.append(el("div", "marks-label", "B's reactions"));
+const axis = el("div", "row axis");
+for (let m = 0; m * 60_000 <= total; m += 2) {
+  const tick = el("div", m % 4 ? "tick minor" : "tick", `${m}:00`);
+  tick.style.left = pct(m * 60_000);
+  axis.append(tick);
+}
+chart.append(tracksRow, bandWrap, marks, axis);
+
+const legend = document.getElementById("legend");
+for (const lv of ["loud", "medium", "quiet", "silent"]) {
+  const k = el("span", "key");
+  k.append(el("span", `swatch ${lv}`), document.createTextNode(lv === "silent" ? "silent (your pause)" : lv));
+  legend.append(k);
+}
+const rk = el("span", "key", "▲ perks up   ▼ settles (option B)");
+legend.append(rk);
+
+const stats = document.getElementById("stats");
+const sh = SESSION.shares;
+stats.innerHTML = `<span>loud <b>${Math.round(sh.loud)}%</b></span><span>medium <b>${Math.round(sh.medium)}%</b></span>` +
+  `<span>quiet <b>${Math.round(sh.quiet)}%</b></span><span>silent <b>${Math.round(sh.silent)}%</b></span>` +
+  `<span>changes <b>${SESSION.changes}</b>, about 2 a minute</span>`;
+
+const tbody = document.querySelector("#table tbody");
+for (const s of SESSION.segments) {
+  const tr = el("tr");
+  for (const v of [clock(s.from), clock(s.to), `Track ${trackAt(s.from)}`, s.level]) tr.append(el("td", "", v));
+  tbody.append(tr);
+}
+
+// --- Sprites, from the pet's real frames --------------------------------------------------------------------------
+const NS = "http://www.w3.org/2000/svg";
+function draw(svg, frame, facing) {
+  svg.replaceChildren();
+  const g = document.createElementNS(NS, "g");
+  if (facing < 0) g.setAttribute("transform", "translate(16 0) scale(-1 1)");
+  frame.forEach((row, y) => {
+    let x = 0;
+    while (x < row.length) {
+      const c = row[x];
+      let end = x + 1;
+      while (end < row.length && row[end] === c) end++;
+      if (c !== ".") {
+        const r = document.createElementNS(NS, "rect");
+        r.setAttribute("x", x);
+        r.setAttribute("y", y);
+        r.setAttribute("width", end - x);
+        r.setAttribute("height", 1);
+        r.setAttribute("fill", PET.palette[Number(c) - 1]);
+        g.append(r);
+      }
+      x = end;
+    }
+  });
+  svg.append(g);
+}
+function sprite() {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("shape-rendering", "crispEdges");
+  svg.setAttribute("aria-hidden", "true");
+  return svg;
+}
+const frameMs = (anim, i) => anim.durations?.[i] ?? 1000 / anim.fps;
+/** Plays an animation the way the pet does: frame by frame on its own timings. One-shot ones replay after a rest. */
+function play(stage, name, { rest = "idle", restMs = 2200, walk = false } = {}) {
+  const svg = sprite();
+  stage.append(svg);
+  const anim = PET.animations[name];
+  draw(svg, anim.frames[0], 1);
+  if (still) return;
+  let i = 0, x = 0, facing = 1;
+  const room = () => Math.max(0, Math.floor((stage.clientWidth - 64 - 16) / 4));
+  const tick = () => {
+    if (walk) {
+      x += 2 * facing;
+      if (x >= room() || x <= 0) {
+        x = Math.max(0, Math.min(room(), x));
+        facing = -facing;
+      }
+      svg.style.transform = `translateX(${x * 4}px)`;
+    }
+    i += 1;
+    if (i >= anim.frames.length) {
+      if (!anim.loop) {
+        draw(svg, PET.animations[rest].frames[0], facing);
+        i = -1;
+        setTimeout(tick, restMs);
+        return;
+      }
+      i = 0;
+    }
+    draw(svg, anim.frames[i], facing);
+    setTimeout(tick, frameMs(anim, i));
+  };
+  setTimeout(tick, frameMs(anim, 0));
+}
+
+// --- The options --------------------------------------------------------------------------------------------------
+const OPTIONS = [
+  {
+    letter: "A",
+    title: "Calmer when the music is soft",
+    idea: "How much it moves follows how loud the music is. Loud music gets the pet you know; softer music settles it.",
+    poses: [
+      { anim: "walk", caption: "loud: as today", walk: true },
+      { anim: "sit", caption: "quiet: sits still" },
+      { anim: "sleep", caption: "muted: dozes" },
+    ],
+    rules: [
+      ["loud", "loud", "As today: short idles, then a walk, a sit, or round a corner and down a side."],
+      ["medium", "medium", "Calmer: longer idles and sits, shorter walks, no climbing."],
+      ["quiet", "quiet", "It sits where it is, legs dangling, blinking, until the music lifts."],
+      ["silent", "muted", "Muted while playing: it dozes off, as it does when you pause."],
+    ],
+    note: "A new level changes its next choice, never the move it's in, so it never snaps.",
+    facts: [
+      ["New art", "None"],
+      ["CPU", "Never more than today"],
+      ["Your 12 minutes", "As today 81%, calmer 7%, sitting 10%"],
+    ],
+    watch: "<b>Watch for:</b> most of your music is loud, so most of the time it looks like today's pet.",
+  },
+  {
+    letter: "B",
+    title: "It notices when the music changes",
+    idea: "When the level changes, it reacts once, then goes back to what it was doing.",
+    poses: [
+      { anim: "react", caption: "rising to loud: perks up" },
+      { anim: "sit", caption: "dropping to quiet: sits" },
+    ],
+    rules: [
+      ["loud", "rises to loud", "A chorus or a drop arriving: it perks up, the little reaction it does for a new track."],
+      ["quiet", "drops to quiet", "It stops and sits down, where it can sit."],
+      ["silent", "muted", "Muted while playing: it dozes off."],
+      ["rest", "otherwise", "Today's wandering."],
+    ],
+    note: "At most one reaction every 20 seconds.",
+    facts: [
+      ["New art", "None"],
+      ["CPU", "A few frames per reaction"],
+      ["Your 12 minutes", "8 reactions, 6 of them in track 2, none in track 1"],
+    ],
+    watch: "<b>Watch for:</b> in a song that swings between quiet and loud it could look jumpy (one minute of your music this evening changed level 7 times). The 20 seconds is the dial.",
+  },
+  {
+    letter: "C",
+    title: "Bolder when the music is loud",
+    idea: "Where it goes follows the loudness: the louder, the more of the card it explores.",
+    poses: [
+      { anim: "climb", caption: "loud: climbs", surface: "wall" },
+      { anim: "hang", caption: "loud: hangs under", surface: "ceiling" },
+      { anim: "sit", caption: "quiet: on its shelf" },
+    ],
+    rules: [
+      ["loud", "loud", "It travels the outline: round the corners, down the sides, hanging under the card."],
+      ["medium", "medium", "It walks along the top."],
+      ["quiet", "quiet", "It goes to its shelf, or sits on the top with its legs dangling."],
+      ["silent", "muted", "Muted while playing: it dozes where it is."],
+    ],
+    note: "Its perches come from the home's design (P3); T1's shelf goes with T1.",
+    facts: [
+      ["New art", "None"],
+      ["CPU", "More than today when loud, within the pet's budget"],
+      ["Your 12 minutes", "On the outline 81% of the time"],
+    ],
+    watch: "<b>Watch for:</b> most of your music is loud, so it would spend most of its time climbing and hanging.",
+  },
+  {
+    letter: "D",
+    title: "A listening pose for quiet passages",
+    idea: "In quiet parts it sits still with its eyes closed, listening.",
+    poses: [{ empty: "New pose: not drawn yet", caption: "quiet: listens" }],
+    rules: [
+      ["quiet", "quiet", "The listening pose, held still, with a blink now and then."],
+      ["rest", "the rest", "As in A, or as today."],
+    ],
+    note: "Drawn for one creature first, for you to review, then for the other two.",
+    facts: [
+      ["New art", "One pose for each of the 3 creatures"],
+      ["CPU", "None extra (a still pose)"],
+      ["Your 12 minutes", "4 quiet stretches, 10% of the time"],
+    ],
+    watch: "<b>Watch for:</b> it's a new look, so like the home it starts with your references.",
+  },
+];
+const optionsEl = document.getElementById("options");
+for (const o of OPTIONS) {
+  const art = el("article", "option");
+  art.id = `option-${o.letter.toLowerCase()}`;
+  const head = el("div", "option-head");
+  head.append(el("div", "letter", o.letter), el("h3", "", o.title), el("p", "", o.idea));
+  const poses = el("div", "poses");
+  for (const p of o.poses) {
+    const fig = el("figure", "pose");
+    const stage = el("div", p.empty ? "stage empty" : `stage ${p.surface ?? "floor"}${p.walk ? " wide" : ""}`);
+    if (p.empty) stage.append(el("span", "", p.empty));
+    fig.append(stage, el("figcaption", "", p.caption));
+    poses.append(fig);
+    if (!p.empty) requestAnimationFrame(() => play(stage, p.anim, { walk: p.walk }));
+  }
+  const rules = el("dl", "rules");
+  for (const [swatch, label, text] of o.rules) {
+    const dt = el("dt");
+    dt.append(el("span", `swatch ${swatch}`), document.createTextNode(label));
+    rules.append(dt, el("dd", "", text));
+  }
+  const note = el("p", "small muted", o.note);
+  const facts = el("div", "facts");
+  for (const [k, v] of o.facts) {
+    const f = el("div", "fact");
+    f.append(el("span", "", k), el("div", "", v));
+    facts.append(f);
+  }
+  const watch = el("p", "watch");
+  watch.innerHTML = o.watch;
+  art.append(head, poses, rules, note, facts, watch);
+  optionsEl.append(art);
+}
+</script>

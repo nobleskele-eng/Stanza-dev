@@ -544,7 +544,7 @@ On throwaway branches; the learnings go to DECISIONS.md, not the code (§8).
 
 ### P4 — What the pet does with your music (§4d)
 - **B1** it knows your music (needs nothing else; can start any time after P1).
-- **B2** it hears the music (needs P2a, done). **Step 1 done 2026-11-20:** the level, from Rust to the player's state (§4d). Next: what the pet does with it, in the lab.
+- **B2** it hears the music (needs P2a, done). **Step 1 done 2026-11-20:** the level, from Rust to the player's state (§4d). Next: what the pet does with it, in the lab. Its sheet of four options went to you on 2026-11-20 (`docs/design/b2a-hearing-options.html`, DECISIONS.md); it waits for your pick.
 - **B3** it uses the player (needs P3).
 - Each as `a` (lab) then `b` (player). **Gates:** in §4d.
 
