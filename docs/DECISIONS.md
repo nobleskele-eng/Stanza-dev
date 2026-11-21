@@ -5000,24 +5000,48 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
 - **Muted or at zero, it's silent.** P2a found the meter reads before every volume and mute. So a session muted or at
   0 in the mixer, or a device muted or at 0, counts as nothing playing. That's checked once a second, with the volume
   Stanza already reads. A level or mute that can't be read doesn't silence anything.
-- **What it costs, in the release exe:**
-  - With Spotify paused, asking to listen costs nothing. Stanza's own CPU was the same with listening asked or not:
-    1.6–2.0 ms a second either way, over three rounds of 10 s each, from exact cycle counts.
-  - **Not measured yet: with music playing.** Spotify was paused and your pet was off, and I don't press play.
-    P2a's estimate is ~1.5 ms a second at 25 reads a second.
+- **In the release exe, with your music.** You pressed play when asked ("Yes, playing now"). Your pet was off, so
+  listening was asked for directly (`spotify_set_listening`), then switched off again.
+  - **The level follows the meter.** For 90 s the P2a probe read the same meter on its own, 25 times a second.
+    `hearing.rs`'s rule, replayed on the probe's reads, gave the same changes the app reported: loud at once, quiet at
+    74 s, medium at 88 s. Each was within 0.1–0.4 s, and the app was polled every 0.2 s.
+  - The first minute of listening went through 7 changes (loud, medium, quiet, medium, quiet, medium, loud). That's
+    faster than the ~2 a minute of P2a's recording; it depends on the music.
+  - **What it costs: ~1.6 ms a second, 0.16% of a core.** Four rounds of 10 s with listening on, then off, from exact
+    cycle counts. Medians:
+
+    | | Listening | Not listening | Extra |
+    |---|---|---|---|
+    | Stanza's volume thread | 1.41 ms/s | 0.76 ms/s | +0.64 |
+    | Stanza, all of it | 2.22 ms/s | 1.44 ms/s | +0.78 |
+    | Windows' audio engine (`audiodg`) | 16.85 ms/s | 16.02 ms/s | +0.83 |
+
+    - P2a's estimate was ~1.5 ms a second.
+    - One round had an outlier in both Stanza and `audiodg`, probably a track change. The medians keep it out.
+    - For reference, the volume thread spends 0.76 ms a second without listening, mostly on its session rescan every
+      5 s (3.4 ms each, P2a).
+  - With Spotify paused, asking to listen costs nothing: Stanza's CPU was the same either way, 1.6–2.0 ms a second
+    (three rounds of 10 s each).
+  - Not checked in the exe: mute and zero volume. Testing them would mean changing your volume; the unit tests cover
+    the rule.
 - **What I touched of yours:**
-  - The release exe ran once, for ~3 minutes, while Spotify was paused.
-  - Its storage was backed up as files and put back byte-identical (6 of 6). The window's saved position didn't change.
-  - Your pet stayed off; listening was asked for directly (`spotify_set_listening`), then switched off again.
-  - Playback untouched.
+  - The release exe ran twice: ~3 minutes while Spotify was paused, then ~6 minutes while your music played.
+  - Its storage was backed up as files and put back byte-identical both times (6 of 6).
+  - **The window's saved position changed in the second run**, from your second display (x 2618) to x 1403. Nothing
+    I ran moves the window (it reads, and switches listening), so the move was yours, or Windows' if a display
+    changed. I left it, so Stanza will open there now.
+  - Your pet stayed off. Playback untouched.
 - **Checks run:**
   - `cargo test`: 27 passed (17 before; 10 new: the level, the gate, the wire format, "plays").
   - `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`: clean.
   - `npx tsc --noEmit`: clean. Vitest: 509 passed (502 before).
   - Playwright, Chromium and WebKit: 333 passed, 9 skipped (329 and 9 before).
   - `npm run build` with the fixtures check: OK. `npm run tauri build -- --no-bundle`: built.
+  - The release exe, as above: the level against the probe's own reads, and CPU with listening on and off, with music
+    and paused.
 - **Surprises and doc conflicts:**
   - `cargo fmt` rewrapped three long lines in `settings_window.rs` (from P1b). That's formatting only, kept so
     `cargo fmt --check` passes.
   - PLAN.md §3's state model lacked `volume` (S5) and the `lyrics` capability (S6). They're added, with `loudness`.
-- **Next:** the music check above, when you play something. Then B2a: what the pet does with the level, in the lab.
+- **Next:** B2a, what the pet does with the level, in the lab. How it acts is your call: your references, or a sheet
+  of options, first.
