@@ -413,6 +413,23 @@ test("in Tauri, the player listens for Spotify's state, then pulls it, and shows
   expect(cmds.indexOf("listen spotify:state")).toBeLessThan(cmds.indexOf("spotify_state"));
 });
 
+test("in Tauri, the player listens for Spotify's loudness before pulling it (B2), and with the pet off never asks Rust to read it", async ({ page }) => {
+  await petOff(page);
+  await fakeTauri(page, { spotify: spotifyState() });
+  await page.goto("/");
+  await expect(page.locator(".mp-root")).toHaveAttribute("data-status", "playing");
+  await expect.poll(async () => (await ipcCmds(page)).includes("spotify_loudness")).toBe(true);
+  const cmds = await ipcCmds(page);
+  expect(cmds).toContain("listen spotify:loudness");
+  expect(cmds.indexOf("listen spotify:loudness")).toBeLessThan(cmds.indexOf("spotify_loudness"));
+  // The level isn't shown anywhere (the pet uses it, from B2's next step), and an event of it changes nothing shown.
+  await page.evaluate(() =>
+    (window as unknown as { __emit: (e: string, p: unknown) => void }).__emit("spotify:loudness", { listening: true, level: "loud" }),
+  );
+  await expect(page.locator(".mp-title")).toContainText(TYPICAL.title);
+  expect(await ipcCalls(page, "spotify_set_listening")).toEqual([]);
+});
+
 test("in Tauri, Spotify events update the player; older ones are ignored; artwork survives events that omit it", async ({ page }) => {
   await fakeTauri(page, { spotify: spotifyState({ seq: 3 }) });
   await page.goto("/");
@@ -686,8 +703,10 @@ test("in Tauri, the transport buttons send Spotify's commands and never start a 
   await page.locator(".mp-btn-play").click();
   await page.locator(".mp-btn-next").click();
   await page.locator(".mp-btn-prev").click();
+  // Not the pulls at launch, nor the pet's listening (it's on by default, B2).
+  const launch = ["spotify_state", "spotify_volume", "spotify_loudness", "spotify_set_listening"];
   await expect
-    .poll(async () => (await ipcCmds(page)).filter((c) => c.startsWith("spotify_") && c !== "spotify_state" && c !== "spotify_volume"))
+    .poll(async () => (await ipcCmds(page)).filter((c) => c.startsWith("spotify_") && !launch.includes(c)))
     .toEqual(["spotify_play_pause", "spotify_next", "spotify_previous"]);
   expect(await ipcCalls(page, "plugin:window|start_dragging")).toEqual([]);
 });

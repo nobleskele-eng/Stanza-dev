@@ -30,6 +30,12 @@ export interface PlayerError {
   detail: string;
 }
 
+/**
+ * What the pet hears (B2, PLAN.md §4d): a slow level of the source's own output, lasting seconds, never a beat.
+ * Silent covers anything you can't hear (muted, at zero, digital silence).
+ */
+export type Loudness = "silent" | "quiet" | "medium" | "loud";
+
 export interface NowPlaying {
   source: SourceId;
   status: Status;
@@ -37,6 +43,8 @@ export interface NowPlaying {
   positionMs: number;
   positionUpdatedAt: number; // epoch ms, for interpolation (C10)
   volume?: number; // 0–1, the source's own level; present when caps.volume
+  /** Present while the source's output is measured: Spotify on Windows, playing, with the pet on (B2). */
+  loudness?: Loudness;
   caps: Capabilities;
   error?: PlayerError;
 }

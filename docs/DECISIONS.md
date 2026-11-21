@@ -4965,3 +4965,59 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
 - **Checks run:** the probe's `music` mode twice (the paused run, then this one); `node scripts/spikes/p2a-music.mjs`
   on both recordings. No app code changed, so the app's tests weren't run.
 - **Surprises:** none in the meter. Spotify fades in and out (~0.2–0.3 s), and the meter shows it.
+
+## 2026-11-20 — B2 step 1: the app hears Spotify (a level, from Rust to the player's state)
+
+- **Your answer:** "Yes, in the app", to "B2 is next: can the app itself read Spotify's loudness while the pet is on?"
+  That answers PLAN.md §10 #12 for the app too.
+- **What it does now:**
+  - While the pet is on and Spotify plays, the volume thread (`volume.rs`) reads the peak meter of each of Spotify's
+    audio sessions every 40 ms (fewer reads if Windows rounds the wait up), and keeps the loudest you can hear.
+  - `hearing.rs` (new, pure) turns the reads into a level: silent, quiet, medium or loud. Only a change is sent
+    (`spotify:loudness`), and it's pulled once when the player connects (`spotify_loudness`), like the volume.
+  - The player asks for it with `spotify_set_listening` while the pet is on: `App.tsx`, then
+    `PlayerStore.setListening`, then the adapter. `NowPlaying.loudness` holds the level while Spotify plays.
+  - Paused, idle, or with the pet off, the meter isn't read: the thread waits a second between checks, as before.
+  - **The pet doesn't use it yet.** That's the next step, in the lab.
+- **The level:**
+  - the mean of the reads over the last 1.5 s, in dBFS;
+  - quiet below −20, loud from −9, medium between, with a 1.5 dB margin on either side of each boundary;
+  - a new level must hold for 1 s before it counts;
+  - silent below −50 (digital silence reads exactly 0), and at once when nothing audible plays.
+- **Tried first on P2a's recording** of your music (12 minutes, at the app's pace of reads):
+
+  | Track | Silent | Quiet | Medium | Loud |
+  |---|---|---|---|---|
+  | 0 | 13% (your pause) | 0% | 0% | 87% |
+  | 1 | 0% | 26% | 15% | 60% |
+  | 2 | 0% | 1% | 3% | 96% |
+  | 3 | 0% | 3% | 6% | 90% |
+
+  - 23 changes in 12.2 minutes: about 2 a minute.
+  - **The medium/loud split is sensitive to the loud boundary,** because Spotify's tracks sit near it (medians −6 to
+    −9.4 dBFS, P2a). At −7 instead of −9, track 1 is loud 7% of the time instead of 60%, and track 3 half the time.
+    These boundaries are a starting point for the pet's design (B2a), not a finding.
+- **Muted or at zero, it's silent.** P2a found the meter reads before every volume and mute. So a session muted or at
+  0 in the mixer, or a device muted or at 0, counts as nothing playing. That's checked once a second, with the volume
+  Stanza already reads. A level or mute that can't be read doesn't silence anything.
+- **What it costs, in the release exe:**
+  - With Spotify paused, asking to listen costs nothing. Stanza's own CPU was the same with listening asked or not:
+    1.6–2.0 ms a second either way, over three rounds of 10 s each, from exact cycle counts.
+  - **Not measured yet: with music playing.** Spotify was paused and your pet was off, and I don't press play.
+    P2a's estimate is ~1.5 ms a second at 25 reads a second.
+- **What I touched of yours:**
+  - The release exe ran once, for ~3 minutes, while Spotify was paused.
+  - Its storage was backed up as files and put back byte-identical (6 of 6). The window's saved position didn't change.
+  - Your pet stayed off; listening was asked for directly (`spotify_set_listening`), then switched off again.
+  - Playback untouched.
+- **Checks run:**
+  - `cargo test`: 27 passed (17 before; 10 new: the level, the gate, the wire format, "plays").
+  - `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`: clean.
+  - `npx tsc --noEmit`: clean. Vitest: 509 passed (502 before).
+  - Playwright, Chromium and WebKit: 333 passed, 9 skipped (329 and 9 before).
+  - `npm run build` with the fixtures check: OK. `npm run tauri build -- --no-bundle`: built.
+- **Surprises and doc conflicts:**
+  - `cargo fmt` rewrapped three long lines in `settings_window.rs` (from P1b). That's formatting only, kept so
+    `cargo fmt --check` passes.
+  - PLAN.md §3's state model lacked `volume` (S5) and the `lyrics` capability (S6). They're added, with `loudness`.
+- **Next:** the music check above, when you play something. Then B2a: what the pet does with the level, in the lab.

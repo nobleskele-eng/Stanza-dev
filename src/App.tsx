@@ -114,6 +114,8 @@ function ProductionApp() {
   // The settings window asks; this window owns the setting and answers (src/settings/bridge.ts).
   useEffect(() => installPlayerBridge({ companion: () => current.current, setCompanion }), [setCompanion]);
   useEffect(() => void publishCompanion(companion), [companion]);
+  // The pet hears the music (B2): Spotify's loudness is read only while the pet is on (and Spotify plays).
+  useEffect(() => store?.setListening(companion.on), [store, companion.on]);
 
   return (
     <div className="app-stage" style={margin ? { padding: margin } : undefined}>

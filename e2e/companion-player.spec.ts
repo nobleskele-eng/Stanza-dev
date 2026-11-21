@@ -215,6 +215,20 @@ test("on by default (D25): with nothing saved the pet is there, the window is th
   expect(await storedPet(page)).toEqual({ on: true, skin: "pilcrow", palette: "default", accessory: null });
 });
 
+test("the pet hears the music (B2): while it's on Rust is asked to listen to Spotify's loudness; off from the menu it stops, on again it listens again", async ({ page }) => {
+  await fakeTauri(page, spotifyState(Date.now()));
+  await page.goto("/");
+  await expect(page.locator(".mp-companion")).toHaveCount(1);
+  const asked = async () => (await ipcCalls(page, "spotify_set_listening")).map((c) => c.args);
+  await expect.poll(asked).toEqual([{ on: true }]);
+  await toggleFromMenu(page);
+  await expect(page.locator(".mp-companion")).toHaveCount(0);
+  await expect.poll(asked).toEqual([{ on: true }, { on: false }]);
+  await toggleFromMenu(page);
+  await expect(page.locator(".mp-companion")).toHaveCount(1);
+  await expect.poll(asked).toEqual([{ on: true }, { on: false }, { on: true }]);
+});
+
 /** Gives the page the size the app last asked of the native window, as Tauri would (logical px = CSS px here). */
 async function applyWindowSize(page: Page) {
   const { width, height } = (last(await ipcCalls(page, "plugin:window|set_size")).args.value as { Logical: { width: number; height: number } }).Logical;

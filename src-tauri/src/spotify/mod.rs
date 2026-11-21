@@ -11,11 +11,16 @@
 // Volume (S5, M1 R3) is separate: GSMTC has none, so `volume.rs` sets Spotify's per-app level
 // through Core Audio on its own thread and publishes `spotify:volume`.
 //
+// Loudness (B2, PLAN.md §4d) is read on that same thread, from the same sessions' peak meters,
+// only while the frontend asks (the pet is on) and Spotify plays. `hearing.rs` turns the reads into
+// a slow level, and `spotify:loudness` carries each change.
+//
 // macOS (AppleScript, D4) is M5: on other platforms nothing is started, the state stays "no
 // session" and every command answers false. **Untested off Windows.**
 
 #[cfg(windows)]
 mod gsmtc;
+mod hearing;
 #[cfg(windows)]
 mod process;
 #[cfg(windows)]
@@ -30,9 +35,12 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
+pub use hearing::Level;
+
 /// The events the frontend listens to (`src/adapters/spotifyAdapter.ts`).
 pub const STATE_EVENT: &str = "spotify:state";
 pub const VOLUME_EVENT: &str = "spotify:volume";
+pub const LOUDNESS_EVENT: &str = "spotify:loudness";
 
 /// How long a transport command waits for the worker before answering false.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(3);
@@ -79,9 +87,21 @@ pub struct SpotifyVolume {
     pub level: f32,
 }
 
+/// What the pet hears (B2). Mirrors `SpotifyLoudness` in `src/adapters/spotifyFeed.ts`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpotifyLoudness {
+    /// The meter is being read: the frontend asked (the pet is on) and Spotify plays.
+    pub listening: bool,
+    /// Silent whenever it isn't listening.
+    pub level: Level,
+}
+
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) enum VolumeMsg {
     Set(f32, Sender<bool>),
+    /// Read the loudness while Spotify plays (true), or stop (false).
+    Listen(bool),
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -109,6 +129,7 @@ pub struct Spotify {
     worker: Mutex<Option<Sender<Msg>>>,
     volume: Mutex<SpotifyVolume>,
     volume_worker: Mutex<Option<Sender<VolumeMsg>>>,
+    loudness: Mutex<SpotifyLoudness>,
 }
 
 impl Spotify {
@@ -124,6 +145,29 @@ impl Spotify {
         if let Ok(mut current) = self.volume.lock() {
             *current = volume;
         }
+    }
+
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn store_loudness(&self, loudness: SpotifyLoudness) {
+        if let Ok(mut current) = self.loudness.lock() {
+            *current = loudness;
+        }
+    }
+
+    /// Whether Spotify plays, as last published (the loudness is read only then).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn playing(&self) -> bool {
+        self.latest
+            .lock()
+            .is_ok_and(|s| s.session && s.status == Status::Playing)
+    }
+
+    fn listen(&self, on: bool) -> bool {
+        self.volume_worker
+            .lock()
+            .ok()
+            .and_then(|w| w.clone())
+            .is_some_and(|worker| worker.send(VolumeMsg::Listen(on)).is_ok())
     }
 
     async fn set_volume(&self, level: f32) -> bool {
@@ -236,6 +280,18 @@ pub async fn spotify_set_volume(level: f32, spotify: State<'_, Spotify>) -> Resu
         return Ok(false);
     }
     Ok(spotify.set_volume(level.clamp(0.0, 1.0)).await)
+}
+
+#[tauri::command]
+pub fn spotify_loudness(spotify: State<'_, Spotify>) -> SpotifyLoudness {
+    spotify.loudness.lock().map(|l| *l).unwrap_or_default()
+}
+
+/// The pet is on (true) or off: read Spotify's loudness while it plays, or stop (B2). False if there is no worker
+/// (not Windows, or the volume thread didn't start).
+#[tauri::command]
+pub fn spotify_set_listening(on: bool, spotify: State<'_, Spotify>) -> bool {
+    spotify.listen(on)
 }
 
 // --- Pure helpers (the WinRT glue in gsmtc.rs stays thin; these carry the logic and are unit-tested).
@@ -512,6 +568,43 @@ mod tests {
         })
         .unwrap();
         assert_eq!(json, serde_json::json!({ "available": true, "level": 0.5 }));
+    }
+
+    #[test]
+    fn loudness_goes_over_the_wire_as_listening_and_a_lowercase_level() {
+        let json = serde_json::to_value(SpotifyLoudness {
+            listening: true,
+            level: Level::Medium,
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "listening": true, "level": "medium" })
+        );
+        assert_eq!(
+            serde_json::to_value(SpotifyLoudness::default()).unwrap(),
+            serde_json::json!({ "listening": false, "level": "silent" })
+        );
+    }
+
+    #[test]
+    fn spotify_plays_only_with_a_session_and_a_playing_status() {
+        let spotify = Spotify::default();
+        assert!(!spotify.playing(), "nothing published yet");
+        let mut state = SpotifyState {
+            session: true,
+            status: Status::Playing,
+            ..Default::default()
+        };
+        spotify.store(&state);
+        assert!(spotify.playing());
+        state.status = Status::Paused;
+        spotify.store(&state);
+        assert!(!spotify.playing());
+        state.status = Status::Playing;
+        state.session = false;
+        spotify.store(&state);
+        assert!(!spotify.playing());
     }
 
     #[test]

@@ -23,4 +23,9 @@ export interface PlayerAdapter {
   setRepeat(mode: RepeatMode): void;
   /** Bring the source's own app forward, where its lyrics are (only when `caps.lyrics`). */
   showLyrics(): void;
+  /**
+   * Measure the source's output for the pet (B2), or stop. While on, NowPlaying carries `loudness` whenever the
+   * source can measure it; a source that can't ignores this.
+   */
+  setListening(on: boolean): void;
 }

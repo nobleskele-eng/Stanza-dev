@@ -169,7 +169,7 @@ Kept as written in v1 (history). Later surprises live in `docs/DECISIONS.md`.
 │ RUST CORE                                                            │
 │   ├─ SpotifyAdapter · Windows (GSMTC) ✓ M1                           │
 │   ├─ Per-app volume (Core Audio) ✓ M1 R3a                            │
-│   ├─ Loudness meter, same audio session: spike ✓ P2a, then ○ P4      │
+│   ├─ Loudness meter, same audio session: spike ✓ P2a, read ✓ B2      │
 │   ├─ Listening log (a file in the app data dir) ○ P4                 │
 │   ├─ User pets (scan, validate, watch files) ○ P5                    │
 │   ├─ Hit region / click-through ✓ (Slice 3)                          │
@@ -193,7 +193,10 @@ type Status = 'idle' | 'playing' | 'paused' | 'unavailable' | 'error';
 interface Capabilities {
   seek: boolean; volume: boolean; shuffle: boolean;
   repeat: boolean; album: boolean;
+  lyrics: boolean;           // the source's own app can be brought forward (S6)
 }
+
+type Loudness = 'silent' | 'quiet' | 'medium' | 'loud';
 
 interface NowPlaying {
   source: SourceId;
@@ -206,6 +209,8 @@ interface NowPlaying {
   };
   positionMs: number;
   positionUpdatedAt: number; // for interpolation (C10)
+  volume?: number;           // 0–1, the source's own level, when caps.volume (S5)
+  loudness?: Loudness;       // what the pet hears, while it listens and the music plays (B2)
   caps: Capabilities;
   error?: { code: string; detail: string };
 }
@@ -434,6 +439,7 @@ Today the pet's only link to the music is awake while it plays, asleep when it d
   - **A pulse:** a steady tempo in 3 of the 4 tracks (70–83% of 10 s windows agree, in some octave), none in the fourth. The octave wanders between windows.
 - **Use:** a slow loudness level (quiet, medium, loud, with hysteresis) sets how lively the pet is. A pulse times its dance frames where there is one: B2 chooses the octave once per track and holds it, and dances only while the estimate stays steady. **Fallback**, for a track with no steady pulse: liveliness from loudness alone, which is still real.
 - **Muted or at zero, Spotify is silent to you but not to the meter** (P2a). So the pet treats a muted or zero-volume session, or a muted device, as silence. Otherwise it would dance to music you can't hear.
+- **Step 1 built (2026-11-20; DECISIONS.md):** while the pet is on and Spotify plays, Rust reads the meter every 40 ms and sends a level when it changes: silent, quiet (below −20 dBFS), medium, or loud (from −9), each held 1 s, with a 1.5 dB margin. Muted or at zero is silent. On your 12 minutes of music: about two changes a minute. The pet doesn't use it yet. Still to measure: its CPU with music playing.
 - **Budget:** one pose change per beat at 120 BPM is 120 changes a minute, over today's cap of 90, which was sized on T1's cost per change. **P2b (2026-11-19) re-derived it:** a frame swap costs ~2.6 ms and a step ~5.4 ms at any window size, so the budget becomes milliseconds, not changes: ~600 ms a minute (1% of a core), each change counting what its kind costs. A 120-BPM dance in place is 120 frame swaps, ~0.5% of a core, with room for ~50 steps a minute beside it. B2 builds the weighted budget and measures it with music playing. The dance halves its rate before it breaks it. Listening has its own cost (P2a): ~60 µs a read, ~1.5 ms a second at 25 reads a second. So the meter is read only while Spotify plays and the pet is on.
 - **Claims:** once this lands, saying the pet reacts to the music is true, where D16 forbade it. Only for what it does: loudness and pulse, not pitch or genre.
 
@@ -538,7 +544,7 @@ On throwaway branches; the learnings go to DECISIONS.md, not the code (§8).
 
 ### P4 — What the pet does with your music (§4d)
 - **B1** it knows your music (needs nothing else; can start any time after P1).
-- **B2** it hears the music (needs P2a).
+- **B2** it hears the music (needs P2a, done). **Step 1 done 2026-11-20:** the level, from Rust to the player's state (§4d). Next: what the pet does with it, in the lab.
 - **B3** it uses the player (needs P3).
 - Each as `a` (lab) then `b` (player). **Gates:** in §4d.
 
@@ -650,7 +656,7 @@ The project rules live in `CLAUDE.md` at the repo root. (v1 of this plan carried
 9. S7 genre fonts. **Closed:** dropped with the theme system (D20).
 10. Split-flap in-between glyphs. **Closed:** removed with the effects layer (P1a).
 11. **Your references for the home** (§4c, H0). **Open:** the design round waits for them.
-12. **Reading Spotify's loudness** (D21). **Answered for P2a (2026-11-20):** yes ("Yes, part 2 next"). In the app (B2) the default stands, acceptable; re-asked when B2 starts.
+12. **Reading Spotify's loudness** (D21). **Answered (2026-11-20):** yes, for P2a ("Yes, part 2 next") and in the app ("Yes, in the app", to "can the app itself read Spotify's loudness while the pet is on?").
 13. **A local listening log** (D24). Default taken: acceptable. Re-asked at P4.
 14. **The pet on by default** (D25). **Answered (2026-11-18):** yes, on by default. A pet you saved off stays off.
 15. **The name.** "Stanza" was chosen for a typography-first player; it also means "room". Default taken: keep it.

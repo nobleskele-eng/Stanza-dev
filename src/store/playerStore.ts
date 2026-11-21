@@ -33,6 +33,8 @@ export class PlayerStore {
   private activeSourceId: SourceId | null = null;
   private snapshot: NowPlaying = IDLE_NOW_PLAYING;
   private listeners = new Set<Listener>();
+  /** The pet wants to hear the music (B2): the active source measures its output while this is on. */
+  private listening = false;
 
   registerAdapter(adapter: PlayerAdapter): void {
     this.adapters.set(adapter.source, adapter);
@@ -56,6 +58,7 @@ export class PlayerStore {
     if (id === this.activeSourceId) return;
 
     const previous = this.activeSourceId ? this.adapters.get(this.activeSourceId) : undefined;
+    if (this.listening) previous?.setListening(false);
     previous?.disconnect();
 
     const next = this.adapters.get(id);
@@ -65,12 +68,14 @@ export class PlayerStore {
 
     this.activeSourceId = id;
     next.connect((nowPlaying) => this.handleAdapterUpdate(id, nowPlaying));
+    if (this.listening) next.setListening(true);
   }
 
   /** Disconnects the active adapter (e.g. when the UI unmounts). The snapshot goes back to idle. */
   stop(): void {
     const active = this.activeAdapter;
     this.activeSourceId = null;
+    if (this.listening) active?.setListening(false);
     active?.disconnect();
     this.snapshot = IDLE_NOW_PLAYING;
     for (const listener of this.listeners) listener(this.snapshot);
@@ -137,5 +142,15 @@ export class PlayerStore {
 
   showLyrics(): void {
     this.activeAdapter?.showLyrics();
+  }
+
+  /**
+   * Whether the pet wants to hear the music (B2): the active source measures its output while this is on, and every
+   * source switched to later does too. Sent only when it changes.
+   */
+  setListening(on: boolean): void {
+    if (on === this.listening) return;
+    this.listening = on;
+    this.activeAdapter?.setListening(on);
   }
 }

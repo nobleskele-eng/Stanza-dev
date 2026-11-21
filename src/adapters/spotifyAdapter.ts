@@ -1,12 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { NowPlaying } from "../types/player";
-import { SpotifyFeed, type SpotifyState, type SpotifyVolume } from "./spotifyFeed";
+import { SpotifyFeed, type SpotifyLoudness, type SpotifyState, type SpotifyVolume } from "./spotifyFeed";
 import type { PlayerAdapter, RepeatMode } from "./types";
 
-/** Rust's `spotify::STATE_EVENT` / `spotify::VOLUME_EVENT`. */
+/** Rust's `spotify::STATE_EVENT` / `spotify::VOLUME_EVENT` / `spotify::LOUDNESS_EVENT`. */
 export const SPOTIFY_STATE_EVENT = "spotify:state";
 export const SPOTIFY_VOLUME_EVENT = "spotify:volume";
+export const SPOTIFY_LOUDNESS_EVENT = "spotify:loudness";
 
 /**
  * After a local volume change, Spotify's own volume reports are held this long. Otherwise a report
@@ -17,9 +18,9 @@ export const VOLUME_HOLD_MS = 400;
 
 /**
  * Spotify through the Rust workers (src-tauri/src/spotify): GSMTC for now-playing and transport (D5),
- * Core Audio for its own volume (S5). Listens first, then pulls the current state, so no change can
- * fall between the two; `SpotifyFeed` orders them. Only for Tauri: the production app creates it
- * only there.
+ * Core Audio for its own volume (S5) and its loudness (B2). Listens first, then pulls the current
+ * state, so no change can fall between the two; `SpotifyFeed` orders them. Only for Tauri: the
+ * production app creates it only there.
  */
 export class SpotifyAdapter implements PlayerAdapter {
   readonly source = "spotify" as const;
@@ -49,10 +50,14 @@ export class SpotifyAdapter implements PlayerAdapter {
     const acceptVolume = (volume: SpotifyVolume | null, from: "pull" | "event") => {
       if (live()) this.takeVolume(volume, from);
     };
+    const acceptLoudness = (loudness: SpotifyLoudness | null, from: "pull" | "event") => {
+      if (live()) emit(this.feed.acceptLoudness(loudness, from));
+    };
     const start = async () => {
       const unlisten = await Promise.all([
         listen<SpotifyState>(SPOTIFY_STATE_EVENT, (e) => acceptState(e.payload)),
         listen<SpotifyVolume>(SPOTIFY_VOLUME_EVENT, (e) => acceptVolume(e.payload, "event")),
+        listen<SpotifyLoudness>(SPOTIFY_LOUDNESS_EVENT, (e) => acceptLoudness(e.payload, "event")),
       ]);
       if (!live()) {
         unlisten.forEach((u) => u());
@@ -62,6 +67,7 @@ export class SpotifyAdapter implements PlayerAdapter {
       await Promise.all([
         invoke<SpotifyState | null>("spotify_state").then(acceptState),
         invoke<SpotifyVolume | null>("spotify_volume").then((v) => acceptVolume(v, "pull")),
+        invoke<SpotifyLoudness | null>("spotify_loudness").then((l) => acceptLoudness(l, "pull")),
       ]);
     };
     start().catch((e) => console.error("Spotify adapter failed to connect", e));
@@ -112,6 +118,11 @@ export class SpotifyAdapter implements PlayerAdapter {
   /** The lyrics button (S6): Rust brings Spotify's own window forward. */
   showLyrics(): void {
     this.send("spotify_show_window");
+  }
+
+  /** B2: Rust reads Spotify's loudness while this is on and Spotify plays, and sends each change of level. */
+  setListening(on: boolean): void {
+    this.send("spotify_set_listening", { on });
   }
 
   private flushVolume(): void {

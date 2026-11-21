@@ -64,4 +64,8 @@ export class MockAdapter implements PlayerAdapter {
   showLyrics(): void {
     // No app to bring forward in the browser.
   }
+
+  setListening(_on: boolean): void {
+    // Nothing to measure in the browser: a fixture's `loudness`, if any, arrives through setState().
+  }
 }

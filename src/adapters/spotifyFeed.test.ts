@@ -132,6 +132,49 @@ describe("SpotifyFeed volume (S5)", () => {
   });
 });
 
+describe("SpotifyFeed loudness (B2)", () => {
+  it("the level is in NowPlaying only while Rust listens, and survives later states and volume reports", () => {
+    const feed = new SpotifyFeed();
+    expect(feed.acceptLoudness({ listening: true, level: "loud" }, "pull"), "no state yet: nothing to show").toBeNull();
+    expect(feed.accept(state({ seq: 1 }))!.loudness).toBe("loud");
+    expect(feed.acceptLoudness({ listening: true, level: "quiet" }, "event")!.loudness).toBe("quiet");
+    expect(feed.accept(state({ seq: 2, positionMs: 9000 }))!.loudness, "a later state keeps it").toBe("quiet");
+    expect(feed.acceptVolume({ available: true, level: 0.5 }, "event")!.loudness, "and a volume report").toBe("quiet");
+    const stopped = feed.acceptLoudness({ listening: false, level: "silent" }, "event")!;
+    expect(stopped.loudness).toBeUndefined();
+    expect("loudness" in stopped).toBe(false);
+  });
+
+  it("silent while listening is a level like the others (muted, at zero, or digital silence)", () => {
+    const feed = new SpotifyFeed();
+    feed.accept(state({ seq: 1 }));
+    expect(feed.acceptLoudness({ listening: true, level: "silent" }, "event")!.loudness).toBe("silent");
+  });
+
+  it("a pull answered after an event is stale; garbage is ignored; reset forgets", () => {
+    const feed = new SpotifyFeed();
+    feed.accept(state({ seq: 1 }));
+    feed.acceptLoudness({ listening: true, level: "medium" }, "event");
+    expect(feed.acceptLoudness({ listening: false, level: "silent" }, "pull")).toBeNull();
+    expect(feed.acceptLoudness({ listening: true, level: "deafening" } as never, "event")).toBeNull();
+    expect(feed.acceptLoudness({ listening: "yes", level: "loud" } as never, "event")).toBeNull();
+    expect(feed.acceptLoudness(true as never, "pull"), "what the e2e fake answers any spotify_ command with").toBeNull();
+    expect(feed.acceptLoudness(null, "event")).toBeNull();
+    expect(feed.accept(state({ seq: 2 }))!.loudness).toBe("medium");
+    feed.reset();
+    expect(feed.accept(state({ seq: 1 }))!.loudness).toBeUndefined();
+    expect(feed.acceptLoudness({ listening: true, level: "loud" }, "pull")!.loudness, "after a reset a pull counts again").toBe("loud");
+  });
+
+  it("only a playing track has a loudness: paused (before Rust's report that it stopped), idle and not-running don't", () => {
+    const listening = { listening: true, level: "loud" } as const;
+    expect(toNowPlaying(state({}), undefined, null, listening).loudness).toBe("loud");
+    expect(toNowPlaying(state({ status: "paused" }), undefined, null, listening).loudness).toBeUndefined();
+    expect(toNowPlaying(state({ status: "idle" }), undefined, null, listening)).toBe(IDLE_NOW_PLAYING);
+    expect(toNowPlaying(state({ session: false }), undefined, null, listening)).toBe(NOT_RUNNING);
+  });
+});
+
 describe("lyrics capability (S6)", () => {
   it("a Spotify track can always bring Spotify forward; idle and not-running show no button", () => {
     expect(toNowPlaying(state({}), undefined).caps.lyrics).toBe(true);

@@ -17,7 +17,11 @@ const MAX_TITLE_CHARS: usize = 80;
 
 /// The title as given (it comes from docs/COPY.md through the frontend), without control characters, bounded.
 fn clean_title(title: &str) -> String {
-    title.chars().filter(|c| !c.is_control()).take(MAX_TITLE_CHARS).collect()
+    title
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_TITLE_CHARS)
+        .collect()
 }
 
 /// Opens the settings window, or brings the open one forward. Async: building a webview window inside a synchronous
@@ -52,12 +56,18 @@ mod tests {
     fn titles_lose_control_characters_and_are_bounded() {
         assert_eq!(clean_title("[NEEDS COPY]"), "[NEEDS COPY]");
         assert_eq!(clean_title("a\u{0007}b\nc\u{009b}"), "abc");
-        assert_eq!(clean_title(&"é".repeat(100)).chars().count(), MAX_TITLE_CHARS);
+        assert_eq!(
+            clean_title(&"é".repeat(100)).chars().count(),
+            MAX_TITLE_CHARS
+        );
     }
 
     #[test]
     fn the_label_is_the_one_the_frontend_checks() {
         let bridge = include_str!("../../src/settings/bridge.ts");
-        assert!(bridge.contains(&format!("export const SETTINGS_LABEL = \"{LABEL}\";")), "src/settings/bridge.ts");
+        assert!(
+            bridge.contains(&format!("export const SETTINGS_LABEL = \"{LABEL}\";")),
+            "src/settings/bridge.ts"
+        );
     }
 }

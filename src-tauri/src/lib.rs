@@ -37,6 +37,8 @@ pub fn run() {
             spotify::spotify_seek,
             spotify::spotify_volume,
             spotify::spotify_set_volume,
+            spotify::spotify_loudness,
+            spotify::spotify_set_listening,
             spotify::spotify_show_window,
             settings_window::open_settings,
         ])

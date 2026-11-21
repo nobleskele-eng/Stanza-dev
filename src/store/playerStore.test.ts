@@ -56,6 +56,7 @@ function makeAdapter(source: "spotify" | "soundcloud") {
     toggleShuffle: vi.fn(),
     setRepeat: vi.fn(),
     showLyrics: vi.fn(),
+    setListening: vi.fn(),
   };
   return {
     adapter,
@@ -214,5 +215,54 @@ describe("PlayerStore source switching (D9: one source at a time)", () => {
   it("throws for an unregistered source instead of silently doing nothing", () => {
     const store = new PlayerStore();
     expect(() => store.switchSource("soundcloud")).toThrow(/soundcloud/);
+  });
+});
+
+describe("PlayerStore listening (B2: the pet hears the music)", () => {
+  it("tells the active source once per change, and remembers it until a source is active", () => {
+    const store = new PlayerStore();
+    const spotify = makeAdapter("spotify");
+    store.registerAdapter(spotify.adapter);
+    store.setListening(false);
+    store.setListening(true); // before any source: kept for later
+    expect(spotify.adapter.setListening).not.toHaveBeenCalled();
+    store.switchSource("spotify");
+    expect(spotify.adapter.setListening).toHaveBeenCalledTimes(1);
+    expect(spotify.adapter.setListening).toHaveBeenLastCalledWith(true);
+    store.setListening(true);
+    expect(spotify.adapter.setListening, "unchanged: not sent again").toHaveBeenCalledTimes(1);
+    store.setListening(false);
+    expect(spotify.adapter.setListening).toHaveBeenLastCalledWith(false);
+    expect(spotify.adapter.setListening).toHaveBeenCalledTimes(2);
+  });
+
+  it("a switch stops the previous source listening before it disconnects and starts the next; stop() stops it", () => {
+    const store = new PlayerStore();
+    const spotify = makeAdapter("spotify");
+    const soundcloud = makeAdapter("soundcloud");
+    store.registerAdapter(spotify.adapter);
+    store.registerAdapter(soundcloud.adapter);
+    store.switchSource("spotify");
+    store.setListening(true);
+    store.switchSource("soundcloud");
+    expect(spotify.adapter.setListening).toHaveBeenLastCalledWith(false);
+    const stopped = vi.mocked(spotify.adapter.setListening).mock.invocationCallOrder;
+    expect(stopped[stopped.length - 1]!).toBeLessThan(vi.mocked(spotify.adapter.disconnect).mock.invocationCallOrder[0]!);
+    expect(soundcloud.adapter.setListening).toHaveBeenLastCalledWith(true);
+    expect(vi.mocked(soundcloud.adapter.connect).mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(soundcloud.adapter.setListening).mock.invocationCallOrder[0]!,
+    );
+    store.stop();
+    expect(soundcloud.adapter.setListening).toHaveBeenLastCalledWith(false);
+    expect(soundcloud.adapter.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("a source that isn't listening is never told to stop", () => {
+    const store = new PlayerStore();
+    const spotify = makeAdapter("spotify");
+    store.registerAdapter(spotify.adapter);
+    store.switchSource("spotify");
+    store.stop();
+    expect(spotify.adapter.setListening).not.toHaveBeenCalled();
   });
 });
