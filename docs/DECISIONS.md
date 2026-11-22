@@ -5473,3 +5473,39 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
   - **The budget in milliseconds:** measure a walk frame in the exe first. The dance needs it: a dance on every beat
     at 120 BPM is over today's 90 changes a minute.
   - **D, the listening pose** (1–3 references of yours) and **P3, the home** (3–5).
+
+## 2026-11-21 — The 2026-11-17 answers reach main (a merge, docs only)
+
+- **What was found:** pushing main today showed a branch on GitHub, `claude/vigilant-feynman-bt3yma`, from a cloud
+  session on 2026-11-17. Its one commit (5c8c562) recorded your answers that day, the entry above dated 2026-11-17:
+  - D26, artist pets; D27, leaving the player (the P2c spike first); D28, unlocks.
+  - "Touch changes music" in B3, a new B4, PLAN.md §4e "Artist pets", and questions #16–#18.
+  - Three references for the home.
+
+  It never reached main. The next session (P1a, 2026-11-18) worked on main on this PC, and so did every one after
+  it: 14 commits, up to B2 step 2.
+- **Your call:** "everything into main", to "Merge your 2026-11-17 plan answers into main?"
+  - The spike branches stay out: PLAN.md §8 keeps spikes on throwaway branches, and `spike/s4-themes` would bring
+    back the retired themes.
+- **The merge** (2427934):
+  - Three conflicts, each resolved by keeping both sides:
+    - §1: main's D25 row (your answer of 2026-11-18), then D26–D28;
+    - §10: the branch's #11 (three references), then main's #12 (answered 2026-11-20);
+    - here: the 2026-11-17 entry in date order, between 2026-11-16's and 2026-11-18's.
+  - Everything else merged on its own. Against main it adds exactly the branch's 140 lines and removes 11.
+- **The doc conflict it settles:** from 2026-11-18, main said the home's design round waits for 3–5 references
+  (PLAN.md §4c's brief, §10 #11, and the "Next" lists of the B2 entries here, today's included). Three were given on
+  2026-11-17: Lo-Fi Player, Tamaweb and Pocket Bird. The brief now waits for what to avoid and up to two more, and
+  PLAN.md's header says so.
+- **Checked against what main built since:** nothing built contradicts D26–D28.
+  - B2 (the level, the beat) is the pet on the player. Leaving the player (D27) waits for P2c, which hasn't run.
+  - Artist pets need P5's code, not started. What §4e cites is still true: the brain refuses a skin that lacks a
+    required pose (`brain.ts`, `REQUIRED_ANIMATIONS`).
+  - B4 needs B1, not started.
+- **Checks run:**
+  - The merge touches only `docs/PLAN.md` and `docs/DECISIONS.md`.
+  - Every § the code cites (§0, §3, §4, §4b, §4d, §5) still has its heading. D1–D28 each have one row. §10 runs
+    1–18. No conflict markers left.
+  - No code or test reads either doc (searched), so no suite was run for the merge. The last full run is B2 step 2's,
+    above.
+- **Next, your pick:** as B2 step 2 listed, except the home's brief: what to avoid, and up to two more references.
