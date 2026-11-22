@@ -12,9 +12,13 @@
 // that is read once a second, with the level. Not listening, it waits a second between checks, as before.
 // Until a level has held since listening began, there is none to send (B2b): it isn't listening yet
 // as far as the pet knows. Nothing to read at all (no session) is silence after a moment (B2b).
+//
+// The same reads go to `pulse::Pulse`, which finds a steady beat in them (B2 step 2). It starts over
+// whenever listening stops, nothing can be heard (muted, nothing to read), the track changes or the
+// song is sought; `spotify:pulse` carries each change of the beat it reports.
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter, Manager};
 use windows::core::Interface;
@@ -29,9 +33,10 @@ use windows::Win32::System::Com::{
 
 use super::hearing::{audible, meters, Ear, Meters};
 use super::process::process_path;
+use super::pulse::Pulse;
 use super::{
-    is_spotify_exe, round_level, Spotify, SpotifyLoudness, SpotifyVolume, VolumeMsg,
-    LOUDNESS_EVENT, VOLUME_EVENT,
+    is_spotify_exe, round_level, same_listening, Spotify, SpotifyLoudness, SpotifyPulse,
+    SpotifyVolume, TrackMark, VolumeMsg, LOUDNESS_EVENT, PULSE_EVENT, VOLUME_EVENT,
 };
 
 /// How often the level is read back (a change made in the mixer appears within this).
@@ -79,6 +84,8 @@ fn run(app: AppHandle, rx: Receiver<VolumeMsg>) {
         ear: Ear::default(),
         started: Instant::now(),
         published_loudness: None,
+        pulse: Pulse::default(),
+        mark: None,
     };
     worker.refresh(true);
     loop {
@@ -122,9 +129,13 @@ struct Worker {
     /// The frontend wants the loudness (the pet is on).
     listen: bool,
     ear: Ear,
-    /// The ear's clock.
+    /// The ear's clock, and the beat's.
     started: Instant,
     published_loudness: Option<SpotifyLoudness>,
+    /// The beat in the same reads (B2 step 2).
+    pulse: Pulse,
+    /// The track and timeline the beat is heard against.
+    mark: Option<TrackMark>,
 }
 
 impl Worker {
@@ -139,14 +150,30 @@ impl Worker {
             self.refresh(false);
         }
         let hearing = self.hearing();
+        let now_ms = self.started.elapsed().as_millis() as i64;
+        let mut beat_changed = false;
         if hearing {
-            let now_ms = self.started.elapsed().as_millis() as i64;
             let meters = self.read_meters();
             self.ear.take(now_ms, meters);
+            // A new track or a seek: the beat heard so far is the old music's.
+            let mark = self.app.state::<Spotify>().track_mark();
+            if !same_listening(self.mark, mark) {
+                beat_changed |= self.pulse.reset();
+            }
+            self.mark = mark;
+            beat_changed |= match meters {
+                Meters::Peak(peak) => self.pulse.hear(now_ms, peak),
+                Meters::Muted | Meters::Nothing => self.pulse.reset(),
+            };
         } else {
             self.ear.stop();
+            beat_changed |= self.pulse.reset();
+            self.mark = None;
         }
         self.publish_loudness(hearing);
+        if beat_changed {
+            self.publish_pulse(now_ms);
+        }
     }
 
     fn refresh(&mut self, force_scan: bool) {
@@ -246,6 +273,28 @@ impl Worker {
             eprintln!("[spotify] loudness emit failed: {e}");
         }
         self.published_loudness = Some(next);
+    }
+
+    /// The beat, after it was found, lost or moved: on the Unix clock the frontend reads, the beat nearest to now.
+    fn publish_pulse(&mut self, now_ms: i64) {
+        let next = self
+            .pulse
+            .beat()
+            .map_or_else(SpotifyPulse::default, |beat| {
+                let unix_ms = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as i64);
+                let ahead = beat.nearest(now_ms as f64) - now_ms as f64;
+                SpotifyPulse {
+                    steady: true,
+                    bpm: beat.bpm as f32,
+                    beat_at: unix_ms + ahead.round() as i64,
+                }
+            });
+        self.app.state::<Spotify>().store_pulse(next);
+        if let Err(e) = self.app.emit(PULSE_EVENT, next) {
+            eprintln!("[spotify] pulse emit failed: {e}");
+        }
     }
 }
 

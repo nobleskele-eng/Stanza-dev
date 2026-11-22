@@ -5278,3 +5278,115 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
   - **D, the listening pose:** 1–3 references of yours first.
   - **P3, the home:** 3–5 references of yours first. It also decides where the shelf is, so how long the trip home
     takes.
+
+## 2026-11-21 — B2 step 2: the app finds the beat (in Rust; nothing uses it yet)
+
+- **Why this, now:** your "Not today" to B2b's check with your music still stood, and D's pose and the home wait for
+  your references. The dance (PLAN.md §4d) needs two things: a beat to dance to, and the budget in milliseconds. The
+  beat is the riskier one (if the meter can't give one, the dance changes shape), so it came first. As B2 step 1 did
+  for the level, Rust finds it and offers it, and the pet doesn't use it yet.
+- **What it does** (`src-tauri/src/spotify/pulse.rs`, new and pure; `volume.rs` feeds it):
+  - It uses the same meter reads as the level, only while the pet is on and Spotify plays. One read is the loudest
+    moment of about the last 100 ms (P2a), so a beat shows as a rise at the first read after it. The onsets are those
+    rises, in dB, weighted by their size.
+  - Once a second it checks, then estimates:
+    1. **Check:** the onsets of the last second against the beats it predicted a second earlier, from older reads
+       only. A running mean over ~7 s of how close they fell (1 on a beat, −1 halfway between two). "Steady" means
+       its predictions keep coming true.
+    2. **Estimate:** from the last 8 s, the tempo whose beats and half-beats the onsets fall on most closely (a
+       tempogram on the onsets' own times, as P2a advised), and where its beats fall. It searches 50–200 BPM and hears
+       the result in 70–140: 150 as 75, 60 as 120. Once steady, it holds that octave for the rest of the track (P2a:
+       "choose the octave once per track and hold it").
+  - **Two levels.** It checks the beats and the half-beats (twice the tempo) separately. It reports the beats if
+    they hold, and the half-beats if only those do. Fast music with every beat alike (150 BPM) can't be placed at 75,
+    but each of its beats is a beat at 150.
+  - **Steady:** the beats from a running mean of 0.25, after 4 checks (so 10 s into listening at the soonest), lost
+    below 0.15. The half-beats need 0.4 and are lost below 0.25.
+  - **It starts over** on a pause, the pet off, muted or nothing to read, a new track, or a seek. A seek is the
+    track's position 0, from GSMTC's timeline, moving by more than 1.5 s.
+  - **What it sends:** `spotify:pulse` when the beat is found, lost or moves (the tempo by more than 1%, or the beats
+    near now by more than 20 ms), and `spotify_pulse` to pull it. Both carry `{ steady, bpm, beatAt }`, where `beatAt`
+    is the Unix ms of one beat near the send.
+    - Nothing in the frontend listens yet.
+    - Tauri only runs an event in a webview that listens to it (checked in its source, 2.11.5), so it costs the
+      player nothing until the dance listens.
+  - **Where its beat is:** where the meter hears it. A rise is read up to one read late, so the beats are moved back
+    half a read. The speakers play it ~10 ms later on the device P2a measured.
+  - **Not handled:** devices that play much later than that (Bluetooth adds ~100–250 ms, typically). That's for the
+    dance's design, and your eyes.
+- **How it came about:** a prototype in Node, run on P2a's recording, before any Rust.
+  1. A plain tempogram found P2a's tempos (about 96, 110, 106 and 139 BPM), with the same wandering octave.
+  2. Folded into 70–140 with the half-beats added, its beats predicted the onsets that followed: within 1/8 beat in
+     63–64% of checks on tracks 1 and 3, against 25% by chance.
+  3. **My first rule for "steady" let noise through.** It was two estimates a second apart agreeing. Those share 7/8
+     of their reads, so they agree on noise too: onsets jittered by up to a second were "steady" 16% of the time. Only
+     reads that came after a prediction can test it.
+  4. The running mean with two thresholds gave long stretches (median ~21 s) and almost no noise (0–4%).
+- **On your music, in Rust.** `replay_p2a`, an ignored test, plays the 12-minute recording (on `spike/p2a-loudness`)
+  through the tracker at the app's pace of reads:
+
+  | Track | Heard | Steady | First steady after | Its beats within 1/8 beat of the next 2 s of onsets |
+  |---|---|---|---|---|
+  | 0 | 91 s | 51% | 10 s | 72% |
+  | 1 | 253 s | 70% | 10 s | 68% |
+  | 2 | 218 s | 19% | 10 s | 49% |
+  | 3 | 148 s | 61% | 24 s | 74% |
+
+  - Steady 50% of the 710 s, in 16 stretches (median 23 s, longest 49 s). By chance, 25% of checks would land
+    within 1/8 beat.
+  - Track 2, P2a's track with no steady pulse, is steady least, and its beats are right half the time: parts of it
+    have one.
+  - **With no steady pulse:** the same reads on a clock that speeds up and slows down by about ±35% within a second
+    (3 seeds) were steady 1–2% of the time, never more than 6 s at a time. The reads in random order: 0%.
+  - 150 changes sent in the 710 s (32 of them a beat found or lost): about one every 3 s while steady.
+  - **Cost:** 0.25 ms per second of listening (release build, this PC), on top of listening's ~1.6 ms (B2 step 1).
+- **Tests:** `pulse.rs` has 11 new, on made-up songs (beats, eighths and stray sounds, read at the app's pace with
+  Windows' timer ticks):
+  - 72, 96, 110, 128 and 138 BPM: found within 15 s, the tempo within 0.5%, the beats within 20 ms, never lost.
+  - 150 BPM with every other beat much louder: heard as 75, on the louder beats. 60 as 120 and 50 as 100, on the
+    beats. 150 and 176 with every beat alike: at their own tempo.
+  - The louder beat wins over the eighth between.
+  - A change from 100 to 125 BPM is followed: the old beat let go within 8 s, the new one found within 15 s.
+  - A tempo wandering from 137 to 143 BPM stays near 140, never 70.
+  - Stray sounds with no pulse (6 songs of 5 minutes): steady 2.2% of the time, in stretches of up to 10 s.
+  - Silence, a reset, garbage reads, the half-read move, and how often a steady beat is sent again.
+  - `mod.rs` has 2 new: the wire format; a new track or a seek starts the beat over, playing on doesn't.
+- **Surprises:**
+  1. The prototype's first rule (above, 3).
+  2. **A search pinned at its end.** The first Rust version searched 70–140. A tempo wandering above 140 stayed at
+     139.9, drifted out of phase, and lost the beat. Widening the search to 66–148 only moved the end (150 BPM read
+     as 147.9). Searching two octaves and folding the result into 70–140 fixed it.
+  3. **Fast beats all alike can't be placed at half their tempo** (every other beat cancels the rest), so at first a
+     150 BPM song had no beat at all. The half-beats level fixed it. A rule I tried before it ("report the
+     half-beats when they fit three times better") also fired on songs whose beats it could place.
+  4. **The same test failed twice** (22 changes sent in 160 s on a steady song), so I stopped and wrote down why.
+     Each 8 s estimate's tempo wobbles by ±0.3%, even on a perfect song. Within ~6 s that adds up to the 20 ms that
+     counts as moved, so that's the rule working. Finding the tempo between two candidates (the top of a parabola)
+     brought it to 16, and the test's bound, which was my guess, is 24 now.
+  5. **My own baselines were wrong twice.** Shuffling the reads in blocks of 300 ms made a pulse of its own at every
+     block's edge (steady 7–20%). The first wandering clock re-timed each read from one it had already moved. Both
+     were fixed before the numbers above.
+  6. **A wider search lets noise line up more often:** 1,000 candidate tempos instead of 467. The made-up noise is
+     steady 2.2% of the time now. It was also under 3% with the narrower search.
+  7. **Spotify started playing during the turn.** It wasn't running when the turn began. So the release exe didn't
+     run: it would have opened Stanza on your screen in the middle of your music, unasked.
+- **Checks run (Windows):**
+  - `cargo test`: 43 passed, 1 ignored (the replay); 30 before. `cargo clippy --all-targets -- -D warnings` and
+    `cargo fmt --check`: clean, after `cargo fmt` rewrapped some of the new lines.
+  - `npx tsc --noEmit`: clean. `npx vitest run`: 525 passed (no frontend change).
+  - Playwright, Chromium and WebKit: 347 passed, 15 skipped, as before.
+  - `npm run build` with the fixtures check: OK. `npm run tauri build -- --no-bundle`: built
+    `src-tauri/target/release/stanza.exe` (4,563,968 bytes, 9 kB more than B2b's; your Stanza wasn't running).
+- **Not run:**
+  - The release exe (surprise 7).
+  - Your music in the real app. Whether its beats are your music's beats is for your ears and eyes, and needs
+    something to show them: the pet doesn't dance yet. For the check, a square that blinks on its beats could be put
+    in over CDP (the check only, not shipped).
+  - B2b's real-exe check (the pet hearing your music, the CPU) is still open too. One session of ~10 minutes of your
+    music can cover both.
+- **Next, your pick:**
+  - **The real-app check** (B2b's, and the beat): ~10 minutes of your music. You press play; I only read.
+  - **The dance's design round:** what the pet does on the beat. A sheet of options, or your references first.
+  - **The budget in milliseconds:** measure a walk frame in the exe first. The dance needs it: a dance on every beat
+    at 120 BPM is over today's 90 changes a minute.
+  - **D, the listening pose** (1–3 references of yours) and **P3, the home** (3–5).

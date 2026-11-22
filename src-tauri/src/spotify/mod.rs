@@ -13,7 +13,9 @@
 //
 // Loudness (B2, PLAN.md §4d) is read on that same thread, from the same sessions' peak meters,
 // only while the frontend asks (the pet is on) and Spotify plays. `hearing.rs` turns the reads into
-// a slow level, and `spotify:loudness` carries each change.
+// a slow level, and `spotify:loudness` carries each change. `pulse.rs` finds a steady beat in the
+// same reads (B2 step 2), and `spotify:pulse` carries each change; nothing in the player listens
+// yet (the dance is a later step).
 //
 // macOS (AppleScript, D4) is M5: on other platforms nothing is started, the state stays "no
 // session" and every command answers false. **Untested off Windows.**
@@ -23,11 +25,13 @@ mod gsmtc;
 mod hearing;
 #[cfg(windows)]
 mod process;
+mod pulse;
 #[cfg(windows)]
 mod volume;
 #[cfg(windows)]
 mod window;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::mpsc::{self, Sender};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -41,6 +45,8 @@ pub use hearing::Level;
 pub const STATE_EVENT: &str = "spotify:state";
 pub const VOLUME_EVENT: &str = "spotify:volume";
 pub const LOUDNESS_EVENT: &str = "spotify:loudness";
+/// Nothing in the frontend listens to this one yet: the dance (B2) will.
+pub const PULSE_EVENT: &str = "spotify:pulse";
 
 /// How long a transport command waits for the worker before answering false.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(3);
@@ -98,6 +104,20 @@ pub struct SpotifyLoudness {
     pub level: Level,
 }
 
+/// The beat the pet could dance to (B2 step 2, `pulse.rs`). Nothing in the frontend reads it yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpotifyPulse {
+    /// A steady beat is heard: the frontend asked (the pet is on), Spotify plays, and the beats it predicts keep
+    /// coming true.
+    pub steady: bool,
+    /// Beats a minute (70–140, or twice that when only the half-beats can be placed); 0 when not steady.
+    pub bpm: f32,
+    /// Unix ms of one beat, as the meter heard it, near when this was sent: the others are whole periods
+    /// (60 000 / `bpm` ms) before and after it. 0 when not steady.
+    pub beat_at: i64,
+}
+
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) enum VolumeMsg {
     Set(f32, Sender<bool>),
@@ -131,6 +151,7 @@ pub struct Spotify {
     volume: Mutex<SpotifyVolume>,
     volume_worker: Mutex<Option<Sender<VolumeMsg>>>,
     loudness: Mutex<SpotifyLoudness>,
+    pulse: Mutex<SpotifyPulse>,
 }
 
 impl Spotify {
@@ -155,12 +176,35 @@ impl Spotify {
         }
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn store_pulse(&self, pulse: SpotifyPulse) {
+        if let Ok(mut current) = self.pulse.lock() {
+            *current = pulse;
+        }
+    }
+
     /// Whether Spotify plays, as last published (the loudness is read only then).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn playing(&self) -> bool {
         self.latest
             .lock()
             .is_ok_and(|s| s.session && s.status == Status::Playing)
+    }
+
+    /// What a beat is heard against (B2 step 2): the track that plays, and the Unix ms its position 0 was at. A new
+    /// track or a seek changes it (`same_listening`). None unless Spotify plays.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn track_mark(&self) -> Option<TrackMark> {
+        let state = self.latest.lock().ok()?;
+        if !(state.session && state.status == Status::Playing) {
+            return None;
+        }
+        let mut track = DefaultHasher::new();
+        (&state.title, &state.artist, state.duration_ms).hash(&mut track);
+        Some(TrackMark {
+            track: track.finish(),
+            zero_at: state.position_updated_at - state.position_ms,
+        })
     }
 
     fn listen(&self, on: bool) -> bool {
@@ -288,6 +332,12 @@ pub fn spotify_loudness(spotify: State<'_, Spotify>) -> SpotifyLoudness {
     spotify.loudness.lock().map(|l| *l).unwrap_or_default()
 }
 
+/// The beat it hears now (B2 step 2), as `spotify:pulse` last sent it.
+#[tauri::command]
+pub fn spotify_pulse(spotify: State<'_, Spotify>) -> SpotifyPulse {
+    spotify.pulse.lock().map(|p| *p).unwrap_or_default()
+}
+
 /// The pet is on (true) or off: read Spotify's loudness while it plays, or stop (B2). False if there is no worker
 /// (not Windows, or the volume thread didn't start).
 #[tauri::command]
@@ -333,6 +383,28 @@ pub(crate) fn pick_main_window(windows: &[WindowInfo]) -> Option<usize> {
         .iter()
         .position(|w| main(w) && (w.visible || w.minimized))
         .or_else(|| windows.iter().position(main))
+}
+
+/// Which track plays and when its position 0 was (Unix ms), from GSMTC's timeline (C10): constant while a track plays
+/// on, so a change is a new track or a seek.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TrackMark {
+    pub track: u64,
+    pub zero_at: i64,
+}
+
+/// GSMTC's times for one track playing on wobble by much less than this; a seek moves its position 0 by more.
+const SEEK_MS: i64 = 1_500;
+
+/// Whether the beat heard under `before` still holds under `now`: the same track, not sought.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn same_listening(before: Option<TrackMark>, now: Option<TrackMark>) -> bool {
+    match (before, now) {
+        (Some(a), Some(b)) => a.track == b.track && (a.zero_at - b.zero_at).abs() <= SEEK_MS,
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 /// A volume level clamped to 0–1 and rounded to 3 decimals, so float noise never counts as a change.
@@ -586,6 +658,63 @@ mod tests {
             serde_json::to_value(SpotifyLoudness::default()).unwrap(),
             serde_json::json!({ "listening": false, "level": "silent" })
         );
+    }
+
+    #[test]
+    fn the_pulse_goes_over_the_wire_as_steady_bpm_and_beat_at() {
+        let json = serde_json::to_value(SpotifyPulse {
+            steady: true,
+            bpm: 110.5,
+            beat_at: 1_795_217_792_828,
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "steady": true, "bpm": 110.5, "beatAt": 1_795_217_792_828_i64 })
+        );
+        assert_eq!(
+            serde_json::to_value(SpotifyPulse::default()).unwrap(),
+            serde_json::json!({ "steady": false, "bpm": 0.0, "beatAt": 0 })
+        );
+    }
+
+    #[test]
+    fn a_new_track_or_a_seek_starts_the_beat_over_and_nothing_else_does() {
+        let spotify = Spotify::default();
+        assert_eq!(spotify.track_mark(), None, "nothing plays");
+        let mut state = SpotifyState {
+            session: true,
+            status: Status::Playing,
+            title: "FIXTURE-ONLY title".into(),
+            artist: "FIXTURE-ONLY artist".into(),
+            duration_ms: 200_000,
+            position_ms: 30_000,
+            position_updated_at: 1_000_030_000,
+            ..Default::default()
+        };
+        spotify.store(&state);
+        let first = spotify.track_mark();
+        assert_eq!(first.map(|m| m.zero_at), Some(1_000_000_000));
+        // Playing on: a later timeline of the same track, its times a little off.
+        state.position_ms = 90_000;
+        state.position_updated_at = 1_000_090_400;
+        spotify.store(&state);
+        assert!(same_listening(first, spotify.track_mark()), "played on");
+        // A seek back 20 s.
+        state.position_ms = 70_000;
+        spotify.store(&state);
+        assert!(!same_listening(first, spotify.track_mark()), "sought");
+        // Another track.
+        state.position_ms = 90_000;
+        state.title = "FIXTURE-ONLY other title".into();
+        spotify.store(&state);
+        assert!(!same_listening(first, spotify.track_mark()), "a new track");
+        // Paused: no mark.
+        state.status = Status::Paused;
+        spotify.store(&state);
+        assert_eq!(spotify.track_mark(), None);
+        assert!(same_listening(None, None));
+        assert!(!same_listening(first, None));
     }
 
     #[test]
