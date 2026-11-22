@@ -5509,3 +5509,115 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
   - No code or test reads either doc (searched), so no suite was run for the merge. The last full run is B2 step 2's,
     above.
 - **Next, your pick:** as B2 step 2 listed, except the home's brief: what to avoid, and up to two more references.
+
+## 2026-11-22 — The real-app check with your music (B2b and the beat): the pet hears it; the beat's tempo wanders
+
+- **Your calls today:**
+  - **"Music check now"**, to which slice next. The other choices were the budget in milliseconds, the dance's sheet
+    and B1's log.
+  - **"Not on the beat"**, to where the square's flashes landed, and **"Bluetooth"**, to what you were listening on.
+  - Then, to an optional tap test: "I am no longer at my setup, I can't hear the music". So it didn't run.
+- **What ran:**
+  - The release exe, rebuilt from main first (4,563,968 bytes, as B2 step 2's), with the debug port. Your Stanza
+    wasn't running. Spotify was already playing when it opened, so the first minute is your music with the pet off.
+  - Your storage was backed up as files first. Your saved pet was off, so the check turned it on through its key
+    (and a reload), and put it back after.
+  - A probe in the page that only reads: what Rust sends (the level, the beat, Spotify's state and timeline) and every
+    change of the pet (a `MutationObserver` on its layer). Titles never left the page: tracks are numbered.
+  - Exact CPU (cycle counts, P2b's method) in 10 s windows: 1 minute with the pet off, then 6 minutes with it on,
+    never while the square was up.
+  - **The square,** for the check only (put in over CDP, nothing shipped): 20 px, red, in the window's top-left corner
+    (the pet's margin, away from the artwork). It flashed for 90 ms on each beat `spotify:pulse` predicted, at the
+    meter's time, and stayed dark while no steady beat was heard.
+  - In all, 13.5 minutes heard by this PC (6 tracks), then 7 more after your music left it.
+- **The pet hears your music** (B2b's gate, what it does: done).
+  - The level over the 13.5 minutes: loud 74%, medium 24%, quiet 0.7%, silent 1.7% (a gap between two tracks, and
+    4 s inside one). 15 changes, about one a minute.
+  - **Loud, it roams the outline:** off the top 77% of the time (the left side 45%, the right side 28%, under the
+    bottom 4%). **Medium, it keeps to its floor:** on the top 92%.
+    - B2a's simulation said loud spends 18–30% off the top. On T1's tall card climbing takes long: 651 of its 1,011
+      changes were climbing.
+  - **The cap was reached:** 90 changes in a minute at most (37–90 a minute, median 77). Under loud music the cap is
+    what limits it.
+  - **B's reactions didn't show, as designed:**
+    - 2 of the 6 rises into loud came 4–6 s after a new track, and a new track's reaction counts as its latest for
+      20 s (`trackChanged`).
+    - The other rises, and both drops to quiet, came while it climbed a side, where it doesn't react.
+    - So music that is mostly loud gives B little to do. That's for the dance's round and the home's.
+  - **Silent, it dozes:** at 621 s your music went silent for 4 s. It fell asleep 3 s in and woke the moment the
+    music came back.
+  - It reacted to 2 of 5 track changes (the other 3 came while it climbed).
+  - Quiet was too rare for the trip to the shelf: 5 s in all.
+- **After you left (812 s):** Spotify still said playing, but this PC heard nothing. Windows' audio engine went idle
+  (13 ms/s to 0), so your music had most likely moved to another device. Your B2b call worked in the real app: the pet
+  heard silence and held still on the side it was climbing, with no change for 40 s. Then Spotify paused (852 s),
+  played and paused again three times (889–900 s), and twice reported an empty title for a moment (862 s, 905 s).
+- **The beat** (B2 step 2's open check):
+  - Steady 51% of the heard time (4–71% by track), as on the replay of your earlier music (50%). Stretches of
+    1–120 s.
+  - **Its tempo wanders while it's steady:**
+    - Of 165 steady reports, 10 were octave flips (75 to 150, or back) and 23 other jumps of more than 5%.
+    - 42 were below 70 BPM, as low as 35.5, on three of the tracks: 11% of the steady time. The code documents
+      70–140, or twice that.
+    - **Why:** once it's steady, the window it folds an estimate into (the held tempo ÷ and × √2) is centred again on
+      each new estimate (`pulse.rs`, `check`). So the held tempo can walk anywhere, even below the search's floor of
+      50 BPM. And "steady" is a running mean over ~7 s, so a jump to a wrong tempo goes on being reported as steady
+      for a few seconds.
+    - Danced to, each of those would be a stumble.
+  - **By ear: inconclusive.** You heard it as not on the beat, over Bluetooth.
+    - Bluetooth plays ~100–250 ms after the meter hears it (the Bluetooth part isn't measured), and the square
+      flashed at the meter's time.
+    - At 150 BPM, a flash every 400 ms, a 200 ms delay puts every flash exactly between the beats you hear. The
+      wandering tempo adds to it.
+    - The tap test would have measured both: your taps against its beats give the delay (their mean) and whether its
+      beats are the music's (how tightly the taps cluster).
+- **CPU,** in ms a second (10 ms a second is 1% of a core):
+
+  | | Stanza | Of it |
+  |---|---|---|
+  | Your music, the pet off | 6.6–6.8 (3 of 4 windows; 11.5 right after a track change) | stanza.exe 1.4, renderer 2.6, GPU 2.3, browser 0.6 |
+  | Your music, the pet on, loud | 16.8 (16 changes in the window, the cap's pace) and 16.2 (6 changes, while Spotify's timeline jumped: 7 updates in 5 s) | stanza.exe 3.2–3.3, of it the volume thread 1.7 |
+  | "Playing" but silent here, the pet dozing | 7.2–8.0 (3 windows) | the volume thread still listening, 1.4 |
+  | Paused, the pet still | 1.3–2.1, median 1.8 (22 windows; the 2 with a read of mine, 4.7 and 8.5, left out) | |
+
+  - A track change costs ~20 ms/s for its window with the pet off (the new artwork).
+  - With your music and the pet climbing at the cap, the pet costs ~10 ms/s: about 1% of a core, the budget as sized
+    (P2b: 90 steps a minute at ~5.4 ms). Per change, ~6 ms.
+  - Listening and the beat: the volume thread 1.66–1.72 ms/s against 0.74 not listening, +0.95 (B2 step 1 measured
+    +0.64, and step 2 estimated +0.25).
+  - **Only two windows (20 s) with your music and the pet on,** before your music left this PC. That's thin for the
+    gate's number.
+  - **The pause pulse costs ~21% of a core while it runs:**
+    - At each pause the play icon pulses three times (7.4 s; `structure.css`, M1 R2). At each flicker of the title
+      while paused it starts again.
+    - Over just those seconds, 204–235 ms/s, in the GPU and renderer processes. The windows it ran in read
+      73–170 ms/s.
+    - That's ~1.6 s of CPU per pause, more than all of the pet's changes in two minutes of loud music.
+    - C0 measured ~2% of a core for a small CSS animation; this one scales the icon. T1 is temporary. PLAN.md §4c now
+      notes the cost for the home.
+- **What I touched of yours:**
+  - The release exe ran 21 minutes (12:26–12:48), on your screen.
+  - Your pet was turned on for the check. Your storage was put back byte-identical (6 of 6 files), and so was the
+    window's saved position (the file hadn't changed). Your pet is off again, as you had it.
+  - No window drag of yours was seen. Playback was never touched.
+  - Nothing of your music is logged but numbers: track indices, lengths, levels, tempos.
+- **Checks run:** the real exe, as above. No code changed, so no suite ran; the last full run is B2 step 2's. The
+  rebuild ran `npm run build` and its fixtures check: OK.
+- **Surprises:**
+  1. The beat's tempo leaves its range (above).
+  2. The pause pulse's cost (above).
+  3. Spotify was already playing when Stanza opened, so there's no "pet on, no music" minute before the music. Your
+     music with the pet off is the better baseline anyway.
+  4. Your music left this PC mid-check, so most of the 6 minutes measured with the pet on are paused.
+- **The scripts** (the probe, the CPU sampler, the analysis, the backup and restore) are on branch
+  `spike/b2-music-check`, never merged (PLAN.md §8), with the raw numbers.
+- **Not done:**
+  - CPU with your music and the pet on for longer than 20 s: ~5 minutes, and you needn't watch.
+  - The beat by ear: on speakers or wired, or with the tap test on Bluetooth.
+- **Next, your pick:**
+  - **The beat holds its tempo:** the octave held for the track, not centred again; a jump not reported as steady;
+    both tried on the replay of your recording first. I'd do this next, before the by-ear test, so your ears judge the
+    fixed beat.
+  - The rest of this check (above).
+  - As before: the dance's sheet (which now also has to decide what to do about Bluetooth's delay, PLAN.md §10 #19),
+    the budget in milliseconds, D's pose, P3.
