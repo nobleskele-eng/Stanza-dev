@@ -13,22 +13,32 @@
 //     can test it.
 //  2. It estimates the beat afresh from the last 8 s: the tempo whose beats and half-beats the onsets fall on most
 //     closely (a tempogram on the onsets' own times, not whole lags, as P2a advised), searched over two octaves so no
-//     common tempo sits near an end of the search, then heard in the octave 70–140 BPM (150 as 75, 60 as 120). Once
-//     it's steady it holds that octave for the rest of the track, so a tempo near 140 isn't heard as 70 now and then
-//     (P2a: "choose the octave once per track and hold it").
-// Each check tests two levels of the same pulse: the beats, and the half-beats between them (twice the tempo). It
-// reports the beats when their predictions come true, and the half-beats when only theirs do: fast music whose beats
-// are all alike (150 BPM, every beat the same) can't be told apart at 75 BPM, but each of its beats is a beat at 150.
-// The beats are steady once their running mean passes 0.25 after at least 4 checks (10 s after listening began at
-// the soonest), and unsteady when it falls below 0.15; the half-beats need 0.4 and 0.25. A new track, a seek or a
-// pause starts it over (`reset`).
+//     common tempo sits near an end of the search, then heard in the octave 70–140 BPM (150 as 75, 60 as 120). From
+//     the first beat it reports, it holds that octave for the rest of the track, so a tempo near 140 isn't heard as
+//     70 now and then (P2a: "choose the octave once per track and hold it").
+//     Each estimate has two levels of the same pulse: the beats, and the half-beats between them (twice the tempo).
+//     Each level is a line: carried on from the last estimate's that is the same beat (about the same tempo, its beats
+//     on those), with the trust that beat has earned, or else new, with none, so a beat it hasn't predicted yet earns
+//     its own. The beats are steady once their running mean passes 0.25 after at least 6 of their own checks (12 s
+//     after listening began at the soonest), and unsteady when it falls below 0.15; the half-beats need 0.4 and 0.25.
+//  3. The beat it reports is a steady line, held: it follows the estimates that are the same beat, keeps its own beats
+//     through those that aren't, and is let go when its own predictions stop coming true. So a moment of another tempo
+//     (a fill, a break) is never reported. A line is taken up only while its latest predictions (a mean over ~2 s)
+//     pass the same bar, so a beat that has just stopped, still steady for a few seconds, isn't. It holds the beats
+//     when they're steady, and the half-beats only while the beats aren't: fast music whose beats are all alike
+//     (150 BPM, every beat the same) can't be told apart at 75 BPM, but each of its beats is a beat at 150. Held at
+//     the half-beats, it moves to the beats once those can be held on the same pulse; a beat let go can give way to
+//     its half-beats at once.
+// A new track, a seek or a pause starts it over (`reset`). Before 2026-11-23 a new estimate took on the trust the last
+// one had earned, and the octave was centred again on each estimate, so the tempo it reported wandered while steady
+// (the real-app check of 2026-11-22; DECISIONS.md, 2026-11-23).
 //
 // Its beat is where the meter hears it: a rise is read up to one read late, so the beats fitted to the reads' times
 // are moved back by half the time between reads. The speakers play it ~10 ms later on the device P2a measured;
 // other devices (Bluetooth) can be much later, which this can't see.
 //
 // Tried on P2a's recording of the owner's music (12 minutes, 4 tracks) at the app's pace of reads: DECISIONS.md,
-// B2 step 2.
+// B2 step 2 and 2026-11-23.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::collections::VecDeque;
@@ -50,10 +60,14 @@ pub(crate) const CHECK_MS: i64 = 1_000;
 pub(crate) const FIRST_MS: i64 = 6_000;
 /// Fewer onsets than this in the window: no estimate.
 const MIN_ONSETS: usize = 8;
-/// Checks of its predictions before it can be steady.
-pub(crate) const MIN_CHECKS: u32 = 4;
+/// Checks of a line's own predictions before it can be steady. With 4, a new line's few checks were noisy enough to
+/// find a beat 1-4% of the time in the replay's baselines with no pulse; with 6, 0-2%, as before lines (2026-11-23).
+pub(crate) const MIN_CHECKS: u32 = 6;
 /// The running mean's weight on the past, per check (a memory of ~7 s).
 const KEEP: f64 = 0.85;
+/// The same for a second, short mean of how its latest predictions came true (a memory of ~2 s): a line is taken up
+/// only while that passes its bar too.
+const KEEP_NOW: f64 = 0.5;
 /// The beats are steady from this running mean of how close the onsets fell to them (1 = all on a predicted beat),
 /// and unsteady below the second.
 pub(crate) const BEATS: (f64, f64) = (0.25, 0.15);
@@ -70,6 +84,11 @@ const MAX_INTERVAL_MS: i64 = 200;
 const MOVE_TEMPO: f64 = 0.01;
 /// ...or the beats near now by more than this many ms (which a wobble of the tempo adds up to in time).
 const MOVE_MS: f64 = 20.0;
+/// Two estimates are of the same beat when their tempos are within this share of each other (on the owner's music an
+/// estimate of the same beat moves 0.2% from the last, 2.1% at most, and one of another tempo ~11%)...
+const SAME_TEMPO: f64 = 0.03;
+/// ...and the beats of the later one fall within this share of a beat of the earlier one's (an eighth of a beat).
+const SAME_PHASE: f64 = 0.125;
 
 /// A steady beat, as reported.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -113,6 +132,17 @@ impl Grid {
     fn closeness(&self, t_ms: i64) -> f64 {
         (TAU * self.hz * (t_ms as f64 - self.beat_ms) / 1000.0).cos()
     }
+
+    /// Whether `t_ms` falls within `SAME_PHASE` of a beat of these beats.
+    fn on_beat(&self, t_ms: f64) -> bool {
+        let x = (t_ms - self.beat_ms) * self.hz / 1000.0;
+        (x - x.round()).abs() < SAME_PHASE
+    }
+
+    /// Whether `next` is the same beat: about the same tempo, its beats on these.
+    fn same_as(&self, next: &Grid) -> bool {
+        (next.hz / self.hz - 1.0).abs() < SAME_TEMPO && self.on_beat(next.beat_ms)
+    }
 }
 
 /// One estimate: the beats, in the octave they're heard in, and the half-beats between them.
@@ -122,31 +152,89 @@ struct Estimate {
     halves: Grid,
 }
 
-/// How well one level's predictions come true: the running sum of the onsets' closeness, and whether that counts as
-/// steady.
+/// How well a line's predictions come true: the running sums of the onsets' closeness to them and of the onsets'
+/// weights, the checks so far, and whether that counts as steady.
 #[derive(Clone, Copy, Debug, Default)]
 struct Trust {
     near: f64,
+    weight: f64,
+    checks: u32,
     steady: bool,
+    /// The same sums with the short memory (`KEEP_NOW`).
+    near_now: f64,
+    weight_now: f64,
 }
 
 impl Trust {
-    fn add(&mut self, near: f64) {
-        self.near = KEEP * self.near + near;
-    }
-
-    /// Steady or not, from the running mean (`near` over the onsets' running `weight`) against `(on, off)`.
-    fn judge(&mut self, weight: f64, checks: u32, (on, off): (f64, f64)) {
-        let mean = if weight > 0.0 {
-            self.near / weight
+    /// The running mean: 1 if every onset fell on a predicted beat.
+    fn mean(&self) -> f64 {
+        if self.weight > 0.0 {
+            self.near / self.weight
         } else {
             0.0
-        };
-        if !self.steady && checks >= MIN_CHECKS && mean > on {
+        }
+    }
+
+    /// The short running mean: how its latest predictions came true.
+    fn now(&self) -> f64 {
+        if self.weight_now > 0.0 {
+            self.near_now / self.weight_now
+        } else {
+            0.0
+        }
+    }
+
+    /// Steady or not, from the running mean against `(on, off)`.
+    fn judge(&mut self, (on, off): (f64, f64)) {
+        let mean = self.mean();
+        if !self.steady && self.checks >= MIN_CHECKS && mean > on {
             self.steady = true;
         } else if self.steady && mean < off {
             self.steady = false;
         }
+    }
+}
+
+/// One level of a pulse, followed from one estimate to the next while they agree on it (`Grid::same_as`): what it
+/// predicts, and how well its predictions have come true.
+#[derive(Clone, Copy, Debug)]
+struct Line {
+    grid: Grid,
+    /// The half-beats, which need more to be steady (`HALVES`).
+    halves: bool,
+    trust: Trust,
+}
+
+impl Line {
+    fn bar(&self) -> (f64, f64) {
+        if self.halves {
+            HALVES
+        } else {
+            BEATS
+        }
+    }
+
+    /// Scores its predictions against the onsets heard since they were made (time, weight).
+    fn score(&mut self, heard: &[(i64, f64)]) {
+        let (mut near, mut weight) = (0.0, 0.0);
+        for &(t, w) in heard {
+            near += w * self.grid.closeness(t);
+            weight += w;
+        }
+        let bar = self.bar();
+        let trust = &mut self.trust;
+        trust.near = KEEP * trust.near + near;
+        trust.weight = KEEP * trust.weight + weight;
+        trust.near_now = KEEP_NOW * trust.near_now + near;
+        trust.weight_now = KEEP_NOW * trust.weight_now + weight;
+        trust.checks += 1;
+        trust.judge(bar);
+    }
+
+    /// Whether it can be held: steady, and its latest predictions pass the same bar (a beat that has just stopped, as
+    /// at the end of a fill, is still steady for a few seconds but isn't taken up).
+    fn holdable(&self) -> bool {
+        self.trust.steady && self.trust.now() > self.bar().0
     }
 }
 
@@ -161,14 +249,13 @@ pub(crate) struct Pulse {
     since: Option<i64>,
     next_check: Option<i64>,
     checked_at: i64,
-    /// What it predicted at the last check.
-    estimate: Option<Estimate>,
-    beats: Trust,
-    halves: Trust,
-    /// The running sum of the onsets' weights, which both levels' sums are a share of.
-    weight: f64,
-    checks: u32,
-    /// The octave held for the track (the beats, in Hz), once it has been steady.
+    /// The last estimate's beats and half-beats: what they predict, and how well their beat's predictions have come
+    /// true so far.
+    beats: Option<Line>,
+    halves: Option<Line>,
+    /// The beat it reports: a line that was steady, held while its own predictions come true.
+    held: Option<Line>,
+    /// The octave held for the track (its beats, in Hz), from the first beat it held.
     octave: Option<f64>,
     /// The time between reads, in ms (a running mean).
     interval: Option<f64>,
@@ -227,57 +314,89 @@ impl Pulse {
     }
 
     fn check(&mut self, now_ms: i64) -> bool {
-        // 1. How close the onsets since the last check fell to the beats and half-beats it predicted then.
-        if let Some(est) = self.estimate {
-            let (mut beats, mut halves, mut total) = (0.0, 0.0, 0.0);
-            for &(t, w) in self.onsets.iter().filter(|&&(t, _)| t > self.checked_at) {
-                let w = f64::from(w);
-                beats += w * est.beats.closeness(t);
-                halves += w * est.halves.closeness(t);
-                total += w;
+        // 1. How close the onsets since the last check fell to what each line predicted then. The beat it holds is let
+        //    go when its own predictions stop coming true.
+        let heard: Vec<(i64, f64)> = self
+            .onsets
+            .iter()
+            .filter(|&&(t, _)| t > self.checked_at)
+            .map(|&(t, w)| (t, f64::from(w)))
+            .collect();
+        for line in [&mut self.beats, &mut self.halves, &mut self.held]
+            .into_iter()
+            .flatten()
+        {
+            line.score(&heard);
+        }
+        if self.held.is_some_and(|h| !h.trust.steady) {
+            self.held = None;
+        }
+        // 2. A new estimate, from the last `WINDOW_MS`. Each of its levels carries on the line of the last estimate's
+        //    that is the same beat, or starts a new one, with no trust yet.
+        let last = [self.beats, self.halves];
+        let carry = |grid: Grid, halves: bool| {
+            let trust = last
+                .iter()
+                .flatten()
+                .find(|l| l.grid.same_as(&grid))
+                .map_or_else(Trust::default, |l| l.trust);
+            let mut line = Line {
+                grid,
+                halves,
+                trust,
+            };
+            line.trust.judge(line.bar());
+            line
+        };
+        match (self.onsets.len() >= MIN_ONSETS).then(|| estimate(&self.onsets, now_ms, self.octave))
+        {
+            Some(est) => {
+                self.beats = Some(carry(est.beats, false));
+                self.halves = Some(carry(est.halves, true));
             }
-            self.beats.add(beats);
-            self.halves.add(halves);
-            self.weight = KEEP * self.weight + total;
-            self.checks += 1;
-        }
-        self.beats.judge(self.weight, self.checks, BEATS);
-        self.halves.judge(self.weight, self.checks, HALVES);
-        let steady = self.beats.steady || self.halves.steady;
-        if steady && self.octave.is_none() {
-            self.octave = self.estimate.map(|e| e.beats.hz);
-        }
-        // 2. A new estimate, from the last `WINDOW_MS`.
-        self.estimate =
-            (self.onsets.len() >= MIN_ONSETS).then(|| estimate(&self.onsets, now_ms, self.octave));
-        match self.estimate {
             None => {
-                self.beats = Trust::default();
-                self.halves = Trust::default();
-                self.weight = 0.0;
-                self.checks = 0;
+                self.beats = None;
+                self.halves = None;
+                self.held = None;
             }
-            Some(est) if steady => self.octave = Some(est.beats.hz),
-            Some(_) => {}
         }
         self.checked_at = now_ms;
-        // 3. What it reports: the beats if they hold, else the half-beats if those do.
-        let half_read = self.interval.unwrap_or(0.0) / 2.0;
-        let next = self
-            .estimate
-            .and_then(|e| {
-                if self.beats.steady {
-                    Some(e.beats)
-                } else if self.halves.steady {
-                    Some(e.halves)
-                } else {
-                    None
+        // 3. The beat it holds follows the estimates that are the same beat, and keeps its own beats through those that
+        //    aren't. Held at the half-beats, it moves to the beats once they can be held on the same pulse. With none
+        //    held, it holds a line that can be, the beats first.
+        if let (Some(beats), Some(halves)) = (self.beats, self.halves) {
+            match self.held.as_mut() {
+                Some(held) => {
+                    if let Some(same) = [beats, halves].iter().find(|l| held.grid.same_as(&l.grid))
+                    {
+                        held.grid = same.grid;
+                    }
+                    let beneath = held.halves
+                        && (2.0 * beats.grid.hz / held.grid.hz - 1.0).abs() < SAME_TEMPO
+                        && held.grid.on_beat(beats.grid.beat_ms);
+                    if beneath && beats.holdable() {
+                        *held = beats;
+                    }
                 }
-            })
-            .map(|g| Beat {
-                bpm: g.hz * 60.0,
-                at_ms: g.beat_ms - half_read,
+                // The half-beats only while the beats can't be placed, not while they're steady but had a weak moment.
+                None if beats.holdable() => self.held = Some(beats),
+                None if !beats.trust.steady && halves.holdable() => self.held = Some(halves),
+                None => {}
+            }
+        }
+        if let Some(held) = self.held {
+            self.octave.get_or_insert(if held.halves {
+                held.grid.hz / 2.0
+            } else {
+                held.grid.hz
             });
+        }
+        // 4. What it reports: the beat it holds.
+        let half_read = self.interval.unwrap_or(0.0) / 2.0;
+        let next = self.held.map(|h| Beat {
+            bpm: h.grid.hz * 60.0,
+            at_ms: h.grid.beat_ms - half_read,
+        });
         let changed = match (self.reported, next) {
             (None, None) => false,
             (Some(was), Some(next)) => was.moved(&next, now_ms as f64),
@@ -805,6 +924,205 @@ mod tests {
         );
     }
 
+    /// A song at `bpm` (beats and eighths) from `from_ms` to `to_ms`, with `fill_ms` of a louder pattern at `fill_bpm`
+    /// in place of it every `every_ms` from `first_ms`; the song's beat carries on after each fill where it would have
+    /// been.
+    fn with_fills(
+        bpm: f64,
+        to_ms: f64,
+        fill_bpm: f64,
+        first_ms: f64,
+        every_ms: f64,
+        fill_ms: f64,
+        rng: &mut Rng,
+    ) -> Vec<(f64, f32)> {
+        let in_fill = |t: f64| t >= first_ms && (t - first_ms) % every_ms < fill_ms;
+        let mut all: Vec<(f64, f32)> = sounds(bpm, 250.0, to_ms, 0.8, 0.5, rng)
+            .into_iter()
+            .filter(|&(t, _)| !in_fill(t))
+            .collect();
+        let mut start = first_ms;
+        while start < to_ms {
+            let mut t = start;
+            while t < (start + fill_ms).min(to_ms) {
+                all.push((t, 0.9));
+                t += 60_000.0 / fill_bpm;
+            }
+            start += every_ms;
+        }
+        all
+    }
+
+    /// Every beat it reports while listening to `song`, with the time it was reported.
+    fn reports(song: &Song, rng: &mut Rng) -> Vec<(f64, Beat)> {
+        let mut pulse = Pulse::default();
+        let mut out = Vec::new();
+        listen(
+            &mut pulse,
+            song,
+            &mut 0.0,
+            song.ms(),
+            rng,
+            |p, now, changed| {
+                if let (true, Some(beat)) = (changed, p.beat()) {
+                    out.push((now, beat));
+                }
+            },
+        );
+        out
+    }
+
+    #[test]
+    fn a_moment_of_another_tempo_is_never_reported() {
+        // 110 BPM with 5 s of a louder pattern at 93.7 every 25 s (a fill, a break): the beat it reports is the song's,
+        // or none for a moment, never the fill's. Before (the 2026-11-22 check), a new estimate took on the trust the
+        // old one had earned, so a moment of another tempo was reported as steady at once.
+        for seed in 1u64..=4 {
+            let mut rng = Rng(0xF111 + seed);
+            let song = Song::new(
+                120_000.0,
+                &with_fills(
+                    110.0, 120_000.0, 93.7, 25_000.0, 25_000.0, 5_000.0, &mut rng,
+                ),
+                &mut rng,
+            );
+            let heard = reports(&song, &mut rng);
+            assert!(!heard.is_empty(), "seed {seed}: never steady");
+            for (at, beat) in heard {
+                let r = beat.bpm / 110.0;
+                assert!(
+                    (r - 1.0).abs() < 0.03 || (r - 2.0).abs() < 0.06,
+                    "seed {seed}: heard {:.1} BPM at {:.1} s",
+                    beat.bpm,
+                    at / 1000.0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_tempo_heard_stays_in_its_octave() {
+        // 140 BPM with 6 s of a louder pulse at 198.5, √2 times as fast, every 30 s: an estimate there sits at the edge of
+        // the octave held (198.5 or 99). Before (the 2026-11-22 check), the octave was centred again on each estimate
+        // while steady, and an estimate took on the trust of the last: the fill was heard as steady at 98.8 BPM.
+        for seed in 1u64..=4 {
+            let mut rng = Rng(0x0C7A + seed);
+            let song = Song::new(
+                150_000.0,
+                &with_fills(
+                    140.0, 150_000.0, 198.5, 30_000.0, 30_000.0, 6_000.0, &mut rng,
+                ),
+                &mut rng,
+            );
+            let heard = reports(&song, &mut rng);
+            // At first it may be heard at its half-beats (280) until its beats can be placed; from then on, at 140.
+            let beats = heard
+                .iter()
+                .position(|(_, b)| (b.bpm / 140.0 - 1.0).abs() < 0.03)
+                .unwrap_or_else(|| panic!("seed {seed}: never heard at 140: {heard:?}"));
+            for &(at, beat) in &heard[..beats] {
+                assert!(
+                    (beat.bpm / 280.0 - 1.0).abs() < 0.03,
+                    "seed {seed}: heard {:.1} BPM at {:.1} s",
+                    beat.bpm,
+                    at / 1000.0
+                );
+            }
+            for &(at, beat) in &heard[beats..] {
+                assert!(
+                    (beat.bpm / 140.0 - 1.0).abs() < 0.03,
+                    "seed {seed}: heard {:.1} BPM at {:.1} s, after 140 at {:.1} s",
+                    beat.bpm,
+                    at / 1000.0,
+                    heard[beats].0 / 1000.0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_beat_that_moves_is_followed() {
+        // 120 BPM whose beats move a third of a beat later at 40 s (as across a bar of another length). The old beats
+        // stop coming true, though not all at once; then it reports the new ones, or for a while their half-beats (240)
+        // until the beats can be placed, and no other tempo.
+        for seed in 1u64..=4 {
+            let mut rng = Rng(0xB0B + seed);
+            let moved = 40_000.0 + 120.0 + 500.0 / 3.0;
+            let mut all = sounds(120.0, 120.0, 40_000.0, 0.8, 0.5, &mut rng);
+            all.extend(sounds(120.0, moved, 90_000.0, 0.8, 0.5, &mut rng));
+            let song = Song::new(90_000.0, &all, &mut rng);
+            let heard = reports(&song, &mut rng);
+            let at = |b: &Beat, bpm: f64| (b.bpm / bpm - 1.0).abs() < 0.03;
+            for &(t, beat) in &heard {
+                assert!(
+                    at(&beat, 120.0) || at(&beat, 240.0),
+                    "seed {seed}: heard {:.1} BPM at {:.1} s",
+                    beat.bpm,
+                    t / 1000.0
+                );
+            }
+            // On the new beats, or their half-beats.
+            let on_new = |b: &Beat| {
+                let song_bpm = if at(b, 240.0) { 240.0 } else { 120.0 };
+                miss(b.at_ms, song_bpm, moved) < 20.0
+            };
+            let (from, _) = heard
+                .iter()
+                .find(|(t, b)| *t > 40_000.0 && on_new(b))
+                .unwrap_or_else(|| panic!("seed {seed}: never on the new beats: {heard:?}"));
+            assert!(
+                *from < 55_000.0,
+                "seed {seed}: on the new beats only at {from} ms"
+            );
+            assert!(
+                heard
+                    .iter()
+                    .filter(|(t, _)| t > from)
+                    .all(|(_, b)| on_new(b)),
+                "seed {seed}: back off the new beats after {from} ms: {heard:?}"
+            );
+            let last = heard.last().unwrap().1;
+            assert!(at(&last, 120.0), "seed {seed}: ends at {:.1} BPM", last.bpm);
+        }
+    }
+
+    #[test]
+    fn from_the_half_beats_it_moves_to_the_beats_once_they_can_be_placed() {
+        // 96 BPM with eighths as loud as its beats for 30 s, so only the half-beats (192) can be placed; then its beats
+        // louder. It moves to the beats, at 96, on them: they were among the half-beats it reported.
+        let mut rng = Rng(96);
+        let period: f64 = 625.0;
+        let louder = 200.0 + ((30_000.0 - 200.0) / period).ceil() * period;
+        let mut all = sounds(96.0, 200.0, 30_000.0, 0.8, 0.8, &mut rng);
+        all.extend(sounds(96.0, louder, 80_000.0, 0.9, 0.4, &mut rng));
+        let song = Song::new(80_000.0, &all, &mut rng);
+        let heard = reports(&song, &mut rng);
+        let first = heard.first().expect("steady").1;
+        assert!(
+            (first.bpm / 192.0 - 1.0).abs() < 0.03,
+            "first heard at {:.1}",
+            first.bpm
+        );
+        assert!(miss(first.at_ms, 192.0, 200.0) < 20.0, "off the half-beats");
+        let (at, beat) = heard
+            .iter()
+            .find(|(_, b)| (b.bpm / 96.0 - 1.0).abs() < 0.03)
+            .copied()
+            .unwrap_or_else(|| panic!("never at the beats: {heard:?}"));
+        assert!(at < louder + 15_000.0, "at the beats only at {at} ms");
+        assert!(
+            miss(beat.at_ms, 96.0, 200.0) < 20.0,
+            "{:.1} ms off the beats",
+            miss(beat.at_ms, 96.0, 200.0)
+        );
+        assert!(
+            heard
+                .iter()
+                .all(|(_, b)| [96.0, 192.0].iter().any(|x| (b.bpm / x - 1.0).abs() < 0.03)),
+            "another tempo: {heard:?}"
+        );
+    }
+
     #[test]
     fn garbage_reads_count_as_silence_and_overloud_ones_as_full_scale() {
         let mut pulse = Pulse::default();
@@ -935,21 +1253,70 @@ mod tests {
             let mut changes = 0;
             let (mut stretches, mut stretch) = (Vec::new(), 0u32);
             let mut spent = std::time::Duration::ZERO;
+            // What it reported at each change (as `spotify:pulse` would carry it), and the steady seconds whose tempo is
+            // outside 70-280 (the beats' octave or the half-beats').
+            let mut reports: Vec<(f64, i64, Option<Beat>)> = Vec::new();
+            let (mut outside, mut twice) = (0u32, 0u32);
+            let trace = std::env::var("P2A_TRACE").is_ok_and(|v| v == name);
             for &(t, p, playing, track) in &reads {
                 if !playing {
-                    pulse.reset();
+                    if pulse.reset() {
+                        reports.push((t, track, None));
+                    }
                     current = None;
                     continue;
                 }
                 if current != Some(track) {
-                    pulse.reset();
+                    if pulse.reset() {
+                        reports.push((t, track, None));
+                    }
                     current = Some(track);
                     per.entry(track).or_insert((0, 0, 0, None, t));
                     next = t;
                 }
                 let clock = std::time::Instant::now();
-                changes += u32::from(pulse.hear(t as i64, p));
+                let checked = pulse.checked_at;
+                let changed = pulse.hear(t as i64, p);
                 spent += clock.elapsed();
+                changes += u32::from(changed);
+                if changed {
+                    reports.push((t, track, pulse.beat()));
+                }
+                if trace && pulse.checked_at != checked {
+                    // Each line: tempo, mean (* steady), short mean, checks, and where its beat falls on the beats
+                    // reported (in beats of those: 0 on one, 0.5 halfway).
+                    let line = |l: Option<Line>| {
+                        l.map_or("      -                       ".into(), |l| {
+                            let at = pulse.beat().map_or(0.0, |b| {
+                                let x = (l.grid.beat_ms
+                                    - pulse.interval.unwrap_or(0.0) / 2.0
+                                    - b.at_ms)
+                                    * b.bpm
+                                    / 60_000.0;
+                                x - x.round()
+                            });
+                            format!(
+                                "{:6.1} {:5.2}{} {:5.2} {:2} @{:+.2}",
+                                l.grid.hz * 60.0,
+                                l.trust.mean(),
+                                if l.trust.steady { "*" } else { " " },
+                                l.trust.now(),
+                                l.trust.checks.min(99),
+                                at,
+                            )
+                        })
+                    };
+                    println!(
+                        "    {:7.1} t{track} beats {} | halves {} | held {} | octave {:>6} | reported {:>6}{}",
+                        t / 1000.0,
+                        line(pulse.beats),
+                        line(pulse.halves),
+                        line(pulse.held),
+                        pulse.octave.map_or("-".into(), |o| format!("{:.1}", o * 60.0)),
+                        pulse.beat().map_or("-".into(), |b| format!("{:.1}", b.bpm)),
+                        if changed { " <" } else { "" },
+                    );
+                }
                 if t < next {
                     continue;
                 }
@@ -963,21 +1330,30 @@ mod tests {
                     stretch = 0;
                 }
                 if let Some(beat) = pulse.beat() {
+                    outside += u32::from(beat.bpm < LO_BPM || beat.bpm > 2.0 * HI_BPM);
                     e.1 += 1;
                     if e.3.is_none() {
                         e.3 = Some(t - e.4);
                     }
-                    let (mut re, mut im) = (0.0, 0.0);
+                    // Whether the next 2 s of rises are centred within 1/8 beat of its beats, and of the beats at twice
+                    // its tempo (its beats and the half-beats between). The first favours the faster octave where the
+                    // half-beats are loud (they pull the centre halfway), so the second is there to compare octaves.
                     let half_read = pulse.interval.unwrap_or(0.0) / 2.0;
-                    for &(rt, w, rtr) in &rises {
-                        if rtr == track && rt > t && rt <= t + 2000.0 {
-                            // Scored against the reads' times, as the beats were fitted (half a read later).
-                            let a = TAU * beat.bpm / 60_000.0 * (rt - (beat.at_ms + half_read));
-                            re += w * a.cos();
-                            im += w * a.sin();
+                    let centred = |times: f64| {
+                        let (mut re, mut im) = (0.0, 0.0);
+                        for &(rt, w, rtr) in &rises {
+                            if rtr == track && rt > t && rt <= t + 2000.0 {
+                                // Scored against the reads' times, as the beats were fitted (half a read later).
+                                let a = TAU * times * beat.bpm / 60_000.0
+                                    * (rt - (beat.at_ms + half_read));
+                                re += w * a.cos();
+                                im += w * a.sin();
+                            }
                         }
-                    }
-                    e.2 += u32::from((im.atan2(re) / TAU).abs() < 0.125);
+                        (im.atan2(re) / TAU).abs() < 0.125
+                    };
+                    e.2 += u32::from(centred(1.0));
+                    twice += u32::from(centred(2.0));
                 }
             }
             let (secs, steady): (u32, u32) =
@@ -994,13 +1370,54 @@ mod tests {
                 stretches.last().copied().unwrap_or(0),
                 spent.as_secs_f64() * 1000.0 / f64::from(secs),
             );
+            // How its tempo holds while steady, counted as the 2026-11-22 check counted the app's reports: between two
+            // reports in a row that both carry a beat, an octave flip (twice or half) or another jump of more than 5%.
+            // A flip keeps to the same pulse when the slower beats fall on the faster ones (within 1/8 of a faster beat,
+            // at the moment of the flip): a dance on either would carry on in step.
+            let (mut flips, mut kept, mut jumps) = (0u32, 0u32, 0u32);
+            for w in reports.windows(2) {
+                if let ((_, ta, Some(a)), (at, tb, Some(b))) = (w[0], w[1]) {
+                    if ta != tb {
+                        continue;
+                    }
+                    let r = b.bpm / a.bpm;
+                    if (r - 2.0).abs() < 0.1 || (r - 0.5).abs() < 0.05 {
+                        flips += 1;
+                        let (slow, fast) = if r > 1.0 { (a, b) } else { (b, a) };
+                        let fast_period = 60_000.0 / fast.bpm;
+                        let beat = slow.nearest(at);
+                        kept += u32::from((fast.nearest(beat) - beat).abs() < fast_period / 8.0);
+                    } else if (r - 1.0).abs() > 0.05 {
+                        jumps += 1;
+                    }
+                }
+            }
+            let carrying = reports.iter().filter(|r| r.2.is_some()).count();
+            let centred: u32 = per.values().map(|e| e.2).sum();
+            let share = |n: u32| 100.0 * f64::from(n) / f64::from(steady.max(1));
+            println!(
+                "  while steady: {carrying} reports with a beat, {flips} octave flips ({kept} on the same pulse), {jumps} other jumps >5%; outside 70-280 {:.0}% of the steady time; next rises within 1/8 beat {:.0}% ({:.0}% at twice the tempo)",
+                share(outside),
+                share(centred),
+                share(twice),
+            );
             for (track, e) in &per {
+                let mut heard: Vec<String> = Vec::new();
+                for r in reports.iter().filter(|r| r.1 == *track) {
+                    if let Some(b) = r.2 {
+                        let bin = format!("{:.0}", (b.bpm / 5.0).round() * 5.0);
+                        if heard.last() != Some(&bin) {
+                            heard.push(bin);
+                        }
+                    }
+                }
                 println!(
-                    "  track {track}: steady {:.0}% of {} s; first after {}; next rises within 1/8 beat {}",
+                    "  track {track}: steady {:.0}% of {} s; first after {}; next rises within 1/8 beat {}; tempos heard (to 5): {}",
                     100.0 * f64::from(e.1) / f64::from(e.0),
                     e.0,
                     e.3.map_or("-".into(), |f| format!("{:.0} s", f / 1000.0)),
                     if e.1 > 0 { format!("{:.0}%", 100.0 * f64::from(e.2) / f64::from(e.1)) } else { "-".into() },
+                    if heard.is_empty() { "-".into() } else { heard.join(" ") },
                 );
             }
         }

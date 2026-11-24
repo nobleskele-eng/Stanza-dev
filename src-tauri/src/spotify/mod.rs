@@ -111,7 +111,8 @@ pub struct SpotifyPulse {
     /// A steady beat is heard: the frontend asked (the pet is on), Spotify plays, and the beats it predicts keep
     /// coming true.
     pub steady: bool,
-    /// Beats a minute (70–140, or twice that when only the half-beats can be placed); 0 when not steady.
+    /// Beats a minute (70–140, or twice that when only the half-beats can be placed, or near either in the octave held
+    /// for the track); 0 when not steady.
     pub bpm: f32,
     /// Unix ms of one beat, as the meter heard it, near when this was sent: the others are whole periods
     /// (60 000 / `bpm` ms) before and after it. 0 when not steady.

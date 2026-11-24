@@ -5621,3 +5621,114 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
   - The rest of this check (above).
   - As before: the dance's sheet (which now also has to decide what to do about Bluetooth's delay, PLAN.md §10 #19),
     the budget in milliseconds, D's pose, P3.
+
+## 2026-11-23 — The beat holds its tempo (B2 step 2's fix, in Rust; nothing uses it yet)
+
+- **Why this, now:** your "continue", to the check's list, where it came first: fix the beat before your ears judge
+  it.
+- **Measured first.** The replay of your recording (`replay_p2a`) now prints how the tempo holds while steady,
+  counted as the 2026-11-22 check counted the app's reports. On the old code: 6 octave flips, 26 other jumps of more
+  than 5%, and 18% of the steady time outside 70–280 BPM (the check had 10, 23 and 11%). A trace of each check
+  showed two causes:
+  1. **A new estimate took on the trust the last one had earned.** On track 1 (110 BPM), estimates at 93.7, 99.5
+     and 149.9 were reported the moment they were made, and the half-beats of one at 122.6 as 245.
+  2. **The octave was centred again on each estimate.** On track 3 (140 BPM), an estimate at 197.6 (√2 × 140, the
+     window's edge) moved it. From then on the song itself was heard at 280 as its "beats", and later at 351.
+- **What it does now** (`src-tauri/src/spotify/pulse.rs`; what it sends is unchanged):
+  - **Each level of each estimate is a line** (the beats, and the half-beats). It carries on the line of the last
+    estimate's that is the same beat, with the trust that line has earned, or starts a new one, with none. "The same
+    beat": the tempo within 3% and the beats within an eighth of a beat. So a beat it hasn't predicted yet earns its
+    own trust.
+    - On your music, an estimate of the same beat moves 0.21% from the last (median; 1.7% at the 99th percentile,
+      2.1% at most). The jumps move ~11% (median). 3% sits between.
+  - **The beat it reports is held:** a steady line, followed through the estimates that are the same beat and kept
+    through the others. It's let go when its own running mean falls below the bar (0.15, the half-beats 0.25), as
+    before.
+  - **A line is taken up only while its latest predictions pass the same bar,** in a second, short mean (~2 s). A
+    beat that has just stopped, as at the end of a fill, stays steady for a few seconds by the ~7 s mean. Without
+    this, a test's fill had its beat taken up after the fill ended.
+  - **The half-beats only while the beats aren't steady.** Not when the beats are steady but had a weak moment:
+    without this, a test's 140 flickered to 280 and back within a second.
+  - **Held at the half-beats, it moves to the beats** once those can be held on the same pulse.
+  - **The octave is set once per track,** from the first beat held, and never moves (P2a's advice, as PLAN.md §4d
+    always said).
+  - **A new line needs 6 checks of its own,** not 4, so the soonest is 12 s after listening begins, not 10. With 4, a
+    new line's few checks were noisy enough to find a beat in the baselines with no pulse 1–4% of the time:
+    - 4 checks: steady 54% with your music; the baselines 4, 2 and 3% (warped) and 2% (shuffled).
+    - 5 checks: 49%; 3, 1, 2 and 0%.
+    - 6 checks: 46%; 2, 0, 1 and 0%. As before the fix (2, 2, 1 and 0%).
+- **On your music,** the same replay and the same counts, on the old code and the new:
+
+  | | Before | After |
+  |---|---|---|
+  | Steady | 50% of 710 s, 16 stretches (median 23 s, longest 49 s) | 46%, 14 stretches (median 16 s, longest 73 s) |
+  | Octave flips while steady | 6 (5 on the same pulse) | 2 (neither quite on it, below) |
+  | Other jumps of more than 5% | 26 | 0 |
+  | Steady time outside 70–280 BPM | 18% | 0% |
+  | Its beats within 1/8 beat of the next 2 s of onsets | 68% | 69% |
+  | The same, at twice its tempo | 53% | 53% |
+  | Changes sent | 150 | 97 |
+  | No pulse: warped (3 seeds), shuffled | 2, 2, 1%; 0% | 2, 0, 1%; 0% |
+  | Time in the tracker | 0.22 ms a second | 0.22–0.23 |
+
+  | Track | Steady, before → after | Within 1/8 beat | Tempos heard, rounded to 5, before | After |
+  |---|---|---|---|---|
+  | 0 | 51% → 47% | 72% → 70% | 195 220 195 95 100 95 | 195 95 100 95 |
+  | 1 | 70% → 65% | 68% → 77% | 110 245 305 110 95 110 100 110 100 110 150 110 195 190 105 110 90 80 110 55 50 110 55 40 50 95 | 110 145 110 |
+  | 2 | 19% → 12% | 49% → 37% | 105 110 105 210 170 155 210 | 105 210 |
+  | 3 | 61% → 61% | 74% → 63% | 280 140 175 130 140 200 270 280 350 355 280 | 140 280 140 |
+
+  - "Within 1/8 beat" favours the faster octave where the half-beats are loud: they pull the centre halfway. Track 3
+    was heard at 280 for much of it before (the walk), and at 140 now; that's most of its drop. Scored at twice the
+    tempo, both codes are 53%. A flip "on the same pulse" means the slower beats fall within 1/8 of a faster beat.
+  - Track 1's 145: 3 s of a weak line (its mean 0.26, the bar 0.25) in a stretch where the estimates range from 82 to
+    155. That's the rate of chance the baselines show.
+  - Track 2, P2a's track with no steady pulse, is steady less and right less often: over 26 steady seconds now, 41
+    before (those included 170 and 155 BPM). Not looked into further.
+- **The two flips left** are each a beat giving way to its own half-beats. The beats' latest predictions failed
+  (their short mean below 0) while the half-beats' held (0.5–0.7): the off-beats got loud. Track 2 at 489 s, 105 to
+  209 BPM; track 3 at 699 s, 139 to 280. The half-beats sat 50–60 ms off the old beats (0.09 and 0.14 of a beat), so a
+  dance would shift by that much as it doubled. That's B2 step 2's rule (the half-beats when only those can be
+  placed). What the dance does with it is for its design round.
+- **A rule I built and took out:** a held beat whose latest predictions had failed would give way to a line that had
+  come true more, without waiting to be let go. On track 3 (631–639 s) a beat whose predictions failed was kept for
+  8 s while a new one at the same tempo came true. With 6 checks for a new line and the short mean, it never fired:
+  the replay and every test gave the same results with it and without. So it isn't there.
+- **Tests:** 4 new in `pulse.rs`, on made-up songs. The first two failed on the old code first:
+  - **A moment of another tempo is never reported:** 110 BPM with 5 s of a louder 93.7 every 25 s, 4 seeds. The old
+    code reported 93.8 at 29.4 s.
+  - **The tempo heard stays in its octave:** 140 BPM with 6 s of a louder 198.5 (√2 times as fast) every 30 s, 4
+    seeds. The old code reported 98.8 at 34.6 s.
+  - **A beat that moves a third of a beat is followed:** on the new beats within 15 s, or their half-beats for a
+    while, then the beats; no other tempo.
+  - **From the half-beats to the beats:** 96 BPM with eighths as loud as its beats (heard at 192), then louder beats:
+    at 96 on the beats within 15 s.
+  - B2 step 2's 11 pass unchanged, including a new tempo (100 to 125 BPM): the old one let go within 8 s, the new one
+    found within 15 s.
+  - The replay prints the counts above and, with `P2A_TRACE=music` (or a baseline's name), every check.
+- **Surprises:**
+  1. **Four checks are too few for a line of its own** (above). The old shared trust had ~7 s of history behind each
+     estimate.
+  2. **A fill's beat was taken up after the fill ended, twice.** First with no look at its latest predictions; then
+     with a look at one check only, which passed by chance. The short mean fixed it.
+  3. **My first octave test failed on the old code for the wrong reason:** the song was heard at its half-beats
+     (279) before its beats (139.9). That's the levels working, so the test allows it now.
+  4. **The accuracy measure favours the faster octave** (above), so the old code's walk to 280 had looked accurate.
+  5. The rule I took out (above).
+- **Checks run (Windows):**
+  - `cargo test`: 47 passed, 1 ignored (the replay); 43 before. `cargo clippy --all-targets -- -D warnings` and
+    `cargo fmt --check`: clean, after `cargo fmt`.
+  - The replay of your recording, on the old code and the new, as above (the old code run with the new counting, then
+    put back).
+  - `npm run tauri build -- --no-bundle`, with its `tsc`, `vite build` and fixtures check: OK. It built
+    `src-tauri/target/release/stanza.exe` (4,566,528 bytes, 2.5 kB more than B2 step 2's). Your Stanza wasn't running.
+  - No frontend change, so Vitest and Playwright weren't run. Their last run is B2 step 2's.
+- **Not run:** the real exe, with your music or without it, and your ears. Nothing of yours was touched, beyond the
+  exe being rebuilt.
+- **Next, your pick:**
+  - **The rest of the 2026-11-22 check,** on the fixed beat: your ears (on speakers or wired, or the tap test on
+    Bluetooth) and the CPU with your music and the pet on for ~5 minutes. You press play; I only read. Do the by-ear
+    part first.
+  - **The dance's sheet:** what the pet does on the beat, Bluetooth's delay (PLAN.md §10 #19), and a beat giving way
+    to its half-beats.
+  - As before: the budget in milliseconds, D's pose, P3.
