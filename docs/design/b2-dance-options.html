@@ -1,0 +1,817 @@
+<title>Pet dance options</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column, the B2a sheet's system. Your recording's beat comes first, as a band under its levels;
+   then the options, animated on all three creatures against one shared beat; then the questions. Colour: the pet's red
+   for option letters, amber for a steady beat, the B2a sheet's blue ramp for levels. */
+:root {
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --ink: #16181b;
+  --ink-2: #4b5159;
+  --ink-3: #79808a;
+  --rule: #dde1e6;
+  --quiet: #86b6ef;
+  --medium: #3987e5;
+  --loud: #184f95;
+  --silent: #aeb3ba;
+  --beat: #d98a12;
+  --beat-ink: #16181b;
+  --none: #e7eaee;
+  --accent: #c8321f;
+  --accent-ink: #ffffff;
+  --stage: #eef0f3;
+  --on: #16181b;
+  --on-ink: #ffffff;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111315; --surface: #1a1d20; --ink: #eef0f2; --ink-2: #b8bec6; --ink-3: #8b929b; --rule: #2c3136;
+    --quiet: #184f95; --medium: #3987e5; --loud: #9ec5f4; --silent: #555b63;
+    --beat: #f0a640; --beat-ink: #16181b; --none: #24282c;
+    --accent: #f0624f; --accent-ink: #16181b; --stage: #23272b; --on: #eef0f2; --on-ink: #16181b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111315; --surface: #1a1d20; --ink: #eef0f2; --ink-2: #b8bec6; --ink-3: #8b929b; --rule: #2c3136;
+  --quiet: #184f95; --medium: #3987e5; --loud: #9ec5f4; --silent: #555b63;
+  --beat: #f0a640; --beat-ink: #16181b; --none: #24282c;
+  --accent: #f0624f; --accent-ink: #16181b; --stage: #23272b; --on: #eef0f2; --on-ink: #16181b;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--body); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.page {
+  max-width: 880px; margin: 0 auto; display: grid; gap: 44px;
+  padding-block: 40px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h1, h2, h3 { font-family: var(--display); font-weight: 600; text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: 34px; letter-spacing: -0.01em; }
+h2 { font-size: 22px; }
+h3 { font-size: 19px; }
+p { margin: 0; max-width: 66ch; }
+.eyebrow { font: 500 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.intro { display: grid; gap: 14px; }
+.lede { font-size: 17px; color: var(--ink-2); }
+section { display: grid; gap: 16px; min-width: 0; }
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 20px; display: grid; gap: 14px; min-width: 0; }
+.muted { color: var(--ink-2); }
+.small { font-size: 13px; }
+
+/* The recording's bands */
+.chart { display: grid; gap: 6px; min-width: 0; }
+.row { position: relative; }
+.tracks { height: 18px; }
+.track-label { position: absolute; top: 0; font: 500 12px var(--mono); color: var(--ink-2); white-space: nowrap; padding-left: 4px; }
+.band { height: 34px; border-radius: 4px; overflow: hidden; background: var(--none); }
+.band.thin { height: 12px; background: var(--surface); }
+.band-name { font: 11px var(--mono); color: var(--ink-3); position: relative; width: max-content; padding-right: 6px; background: var(--surface); }
+.seg { position: absolute; top: 0; bottom: 0; min-width: 2px; }
+.seg.beat { background: var(--beat); display: flex; align-items: center; overflow: hidden; }
+.seg.halves { background: repeating-linear-gradient(135deg, var(--beat) 0 3px, transparent 3px 6px); }
+.seg.paused { background: repeating-linear-gradient(135deg, var(--silent) 0 2px, transparent 2px 6px); }
+.seg.loud { background: var(--loud); }
+.seg.medium { background: var(--medium); }
+.seg.quiet { background: var(--quiet); }
+.seg.silent { background: repeating-linear-gradient(135deg, var(--silent) 0 2px, transparent 2px 6px); }
+.seg .bpm { font: 500 11px var(--mono); color: var(--beat-ink); padding-left: 5px; white-space: nowrap; }
+.boundary { position: absolute; top: -18px; height: 90px; border-left: 1px dashed var(--ink-3); pointer-events: none; }
+.axis { height: 16px; font: 12px var(--mono); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.tick { position: absolute; transform: translateX(-50%); }
+.tick:first-child { transform: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--ink-2); }
+.key { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 14px; height: 14px; border-radius: 3px; display: inline-block; flex: none; }
+.swatch.beat { background: var(--beat); }
+.swatch.halves { background: repeating-linear-gradient(135deg, var(--beat) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1px var(--beat); }
+.swatch.none { background: var(--none); box-shadow: inset 0 0 0 1px var(--ink-3); }
+.swatch.loud { background: var(--loud); }
+.swatch.medium { background: var(--medium); }
+.swatch.quiet { background: var(--quiet); }
+.swatch.paused { background: repeating-linear-gradient(135deg, var(--silent) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--silent); }
+.stats { display: flex; flex-wrap: wrap; gap: 8px 22px; font: 13px var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.stats b { color: var(--ink); font-weight: 500; }
+.tip {
+  position: fixed; z-index: 5; pointer-events: none; background: var(--ink); color: var(--surface);
+  font: 12px var(--mono); padding: 5px 8px; border-radius: 4px; white-space: nowrap;
+}
+
+/* The shared beat */
+.player {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 4; background: var(--bg);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding-block: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.player .label { font: 500 12px var(--mono); color: var(--ink-3); letter-spacing: 0.05em; text-transform: uppercase; margin-right: 2px; }
+.player .spacer { flex: 1 1 auto; }
+button {
+  font: 500 13px var(--body); color: var(--ink); background: var(--surface); border: 1px solid var(--rule);
+  border-radius: 6px; padding: 6px 11px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+}
+button[aria-pressed="true"] { background: var(--on); color: var(--on-ink); border-color: var(--on); }
+button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid var(--medium); outline-offset: 2px; }
+.pip { width: 8px; height: 8px; border-radius: 2px; background: var(--ink-3); display: inline-block; }
+.pip.lit { background: var(--beat); }
+
+/* Options */
+.options { display: grid; gap: 20px; }
+.option { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 24px; display: grid; gap: 18px; min-width: 0; }
+.option-head { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: start; }
+.letter {
+  grid-row: span 2; width: 34px; height: 34px; border-radius: 4px; background: var(--accent); color: var(--accent-ink);
+  font: 600 18px var(--display); display: grid; place-items: center;
+}
+.option-head p { color: var(--ink-2); }
+.variant { display: grid; gap: 8px; }
+.variant-name { font: 500 12px var(--mono); color: var(--ink-2); }
+.poses { display: flex; flex-wrap: wrap; gap: 12px; }
+.pose { margin: 0; display: grid; gap: 6px; }
+.stage { width: 132px; height: 84px; background: var(--stage); border-radius: 6px; position: relative; overflow: hidden; }
+.stage.wide { width: 200px; }
+.stage svg { position: absolute; bottom: 2px; left: 50%; width: 64px; height: 64px; margin-left: -32px; }
+.stage.wide svg { left: 8px; margin-left: 0; }
+.stage::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 4px; height: 2px; background: var(--ink-3); }
+.stage.empty::after { display: none; }
+.stage.empty { display: grid; place-items: center; border: 1px dashed var(--ink-3); background: transparent; }
+.stage.empty span { font: 12px var(--mono); color: var(--ink-3); text-align: center; padding: 0 10px; }
+.pose figcaption { font: 12px var(--mono); color: var(--ink-2); }
+.rules { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; margin: 0; }
+.rules dt { font: 500 13px var(--mono); padding-top: 1px; white-space: nowrap; }
+.rules dd { margin: 0; min-width: 0; }
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.fact { border-top: 1px solid var(--rule); padding-top: 8px; display: grid; gap: 2px; min-width: 0; align-content: start; }
+.fact span { font: 11px var(--mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-3); }
+.fact div { font-size: 14px; }
+.watch { font-size: 14px; color: var(--ink-2); }
+.watch b { color: var(--ink); font-weight: 600; }
+
+/* Questions */
+.questions { display: grid; gap: 20px; }
+.question { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 24px; display: grid; gap: 14px; min-width: 0; }
+.qnum { font: 500 12px var(--mono); color: var(--ink-3); letter-spacing: 0.05em; text-transform: uppercase; }
+.choices { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.choice { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 2px 12px; }
+.choice .tag {
+  grid-row: span 2; width: 28px; height: 28px; border-radius: 4px; border: 1px solid var(--accent); color: var(--accent);
+  font: 600 14px var(--display); display: grid; place-items: center;
+}
+.choice b { font-weight: 600; }
+.choice p { color: var(--ink-2); }
+.tryit { border-top: 1px solid var(--rule); padding-top: 14px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px 20px; align-items: center; }
+.tryit .controls { display: grid; gap: 8px; min-width: 0; }
+.tryit input[type="range"] { width: 100%; max-width: 360px; accent-color: var(--beat); }
+.tryit output { font: 500 14px var(--mono); font-variant-numeric: tabular-nums; }
+.budget { display: grid; gap: 10px; }
+.pick { border-left: 3px solid var(--accent); padding-left: 16px; display: grid; gap: 10px; }
+.pick ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 66ch; }
+details { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 20px; }
+summary { cursor: pointer; font-weight: 500; }
+.table-wrap { overflow-x: auto; margin-top: 12px; }
+table { border-collapse: collapse; font: 13px var(--mono); font-variant-numeric: tabular-nums; min-width: 360px; }
+th, td { text-align: left; padding: 4px 18px 4px 0; border-bottom: 1px solid var(--rule); }
+th { color: var(--ink-3); font-weight: 500; }
+footer { font-size: 13px; color: var(--ink-3); display: grid; gap: 4px; }
+@media (max-width: 560px) {
+  h1 { font-size: 27px; }
+  .facts { grid-template-columns: minmax(0, 1fr); }
+  .rules { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+  .rules dd { margin-bottom: 8px; }
+  .stage, .stage.wide { width: 104px; }
+  .stage.wide svg { left: 4px; }
+  .option, .question { padding: 18px; }
+  .track-label .word, .tick.minor, .seg .bpm.long { display: none; }
+  .tryit { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+
+<div class="page">
+  <header class="intro">
+    <div class="eyebrow">Stanza · B2 · the dance · design round</div>
+    <h1>What should the pet do on the beat?</h1>
+    <p class="lede">The app has found the beat in your music since 21 November, and since today it holds its tempo. The pet
+      doesn't use it yet. Here are four ways it could dance, three of them made of moves it already has, and three questions
+      any dance has to settle. Pick, mix, or change anything.</p>
+  </header>
+
+  <section aria-labelledby="beat-title">
+    <h2 id="beat-title">Your 12 minutes: where there's a beat</h2>
+    <div class="panel">
+      <p class="muted small">The recording from the last sheet, as the fixed beat finder hears it. Where the beat is steady,
+        the pet could dance. The rest of the time it lives by the level, as you picked on 20 November. Tracks are numbered;
+        no titles were kept.</p>
+      <div class="chart" id="chart" role="img" aria-label="Where a steady beat was heard over 12 minutes and 11 seconds, and at what tempo, above the loudness levels, by track"></div>
+      <div class="legend" id="legend"></div>
+      <div class="stats" id="stats"></div>
+      <p class="small muted">Most of your music is loud: loud with a steady beat is <b>39%</b> of the 12 minutes, medium with one
+        only 2%. Track 3 rarely has a steady beat, as the loudness test found.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="options-title">
+    <h2 id="options-title">Four ways it could dance</h2>
+    <div class="player" id="player" role="group" aria-label="The demos' beat">
+      <span class="label">Beat</span>
+      <span id="tempos"></span>
+      <span class="spacer"></span>
+      <button type="button" id="play" aria-pressed="false">Pause</button>
+      <button type="button" id="click" aria-pressed="false"><span class="pip"></span>Click</button>
+    </div>
+    <p class="small muted" id="player-note">Every demo dances to one steady beat at the tempo you pick: your tracks' own tempos,
+      not your music. The click is off until you turn it on.</p>
+    <div class="options" id="options"></div>
+    <p class="muted">A goes with any of the others: it's about the moves it already makes. B, C and D are what it does when it
+      stops to dance: pick one, or more than one to take turns.</p>
+  </section>
+
+  <section aria-labelledby="questions-title">
+    <h2 id="questions-title">Three questions for any of them</h2>
+    <div class="questions">
+      <article class="question" id="q1">
+        <div class="qnum">Question 1</div>
+        <h3>Loud music with a beat: does it roam or dance?</h3>
+        <p class="muted">Loud music sends it round the outline (your B2a pick), and that's most of your music. A dance that waits
+          for it to stand still would rarely show.</p>
+        <ul class="choices">
+          <li class="choice"><span class="tag">1a</span><b>It roams, in time.</b>
+            <p>It keeps going round the outline, its steps on the beat (A), and dances only in its pauses. Under loud music those
+              are short, so the dance would show little.</p></li>
+          <li class="choice"><span class="tag">1b</span><b>The beat wins.</b>
+            <p>With a steady beat it stops where it is and dances. It roams only while there's no beat: with your music, dancing
+              about 42% of the time, roaming about 42%.</p></li>
+          <li class="choice"><span class="tag">1c</span><b>It takes turns.</b>
+            <p>A few bars of dancing where it is, then a walk or a climb in time, then dancing again, for as long as the beat
+              holds.</p></li>
+        </ul>
+      </article>
+
+      <article class="question" id="q2">
+        <div class="qnum">Question 2</div>
+        <h3>Bluetooth: how does it know when you hear the beat?</h3>
+        <p class="muted">You listen on Bluetooth, so you hear your music about 100–250 ms after the app hears it. That's up to half
+          a beat at 110 BPM: a dance timed to the app's beat would look early. Windows doesn't say by how much.</p>
+        <ul class="choices">
+          <li class="choice"><span class="tag">2a</span><b>You line it up once.</b>
+            <p>A short step in the settings: you tap along with a song, or slide until the pet lands with what you hear, and it
+              remembers that for each output device. It doubles as the by-ear check of the beat itself.</p></li>
+          <li class="choice"><span class="tag">2b</span><b>A guess.</b>
+            <p>When the output is Bluetooth, it dances about 180 ms later. That can be off by 100 ms, a fifth of a beat. Whether
+              Windows tells the app the output is Bluetooth is unchecked.</p></li>
+          <li class="choice"><span class="tag">2c</span><b>No dancing on Bluetooth.</b>
+            <p>It can't know when you hear the beat there, so it lives by the level only. On speakers or wired, it dances.</p></li>
+        </ul>
+        <div class="tryit">
+          <div class="stage" id="tryit-stage" aria-hidden="true"></div>
+          <div class="controls">
+            <b>Try 2a here</b>
+            <div><button type="button" id="click-2" aria-pressed="false"><span class="pip"></span>Click</button></div>
+            <p class="small muted">Turn on the click, and listen on what you use for Spotify. Move the slider until the pet
+              lands with the click you hear. On speakers that's near 0. On Bluetooth it's usually 100–250 ms. The browser's
+              sound doesn't take quite the same path as Spotify's, so it's close, not exact.</p>
+            <label for="delay" class="small">The pet moves later by <output id="delay-out" for="delay">0 ms</output></label>
+            <input type="range" id="delay" min="0" max="400" step="10" value="0">
+          </div>
+        </div>
+      </article>
+
+      <article class="question" id="q3">
+        <div class="qnum">Question 3</div>
+        <h3>When the beat gives way to its half-beats</h3>
+        <p class="muted">Twice in your 12 minutes the beats stopped coming true while the half-beats between them held (the
+          off-beats got loud): track 3 at 8:09, track 4 at 11:39. Track 1 began at its half-beats too, until 1:17. That's 4% of
+          the time.</p>
+        <ul class="choices">
+          <li class="choice"><span class="tag">3a</span><b>It keeps its tempo.</b>
+            <p>It dances on every other half-beat, the ones nearest where it was dancing.</p></li>
+          <li class="choice"><span class="tag">3b</span><b>It stops dancing</b>
+            <p>until it can place the beats again.</p></li>
+        </ul>
+        <p class="small muted">Dancing at twice the tempo would cost more than the budget allows, for a bob at any of your tempos.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="budget" aria-labelledby="budget-title">
+    <h2 id="budget-title">Before any of it: the budget</h2>
+    <p>Bobbing or stepping on every beat is more than today's limit of 90 changes a minute (a bob is two changes a beat: 220 a
+      minute at 110 BPM). So the budget in milliseconds, measured in P2b, replaces it first: about 600 ms of CPU a minute, 1% of
+      a core, where a frame costs ~2.6 ms and a step ~5.4 ms. A is the only option that fits today's limit.</p>
+  </section>
+
+  <section class="pick" aria-labelledby="pick-title">
+    <h2 id="pick-title">My suggestion: A with B's nod, then 1c, 2a and 3a</h2>
+    <ul>
+      <li><b>A</b> costs nothing and gives every move it already makes a cause you can hear.</li>
+      <li><b>B's nod</b> is the smallest move that reads as dancing, the same on all three bodies, and light enough to keep up for
+        minutes. The squat is a lot on every beat, the bookworm's most.</li>
+      <li><b>1c</b> keeps your loud-music roaming and still gives the dance time on screen.</li>
+      <li><b>2a</b>, because on Bluetooth a dance from a guess would look early, which is the pretending the bar rules out. It
+        also gets your ears on the beat.</li>
+      <li><b>3a</b>: a dance that suddenly doubles looks like a stumble.</li>
+    </ul>
+    <p><b>Reply in the chat</b> with what you want (for example "A, B nod, 1c, 2a, 3a"), what to change, or none. D starts
+      with your references, as the listening pose does.</p>
+  </section>
+
+  <details>
+    <summary>The steady stretches as a table</summary>
+    <div class="table-wrap"><table id="table"><thead><tr><th>From</th><th>To</th><th>Track</th><th>Tempo</th><th>Heard as</th></tr></thead><tbody></tbody></table></div>
+  </details>
+
+  <footer>
+    <div>Beat: the beat finder (pulse.rs, as fixed on 23 November) replayed on the loudness test's recording of 20 November.
+      Levels: hearing.rs, as on the B2a sheet.</div>
+    <div>Sprites: the three creatures' real frames in their default palettes. The nod is the standing frame one pixel lower
+      above the knees; nothing was drawn for this sheet. Under reduced motion they hold still until you press Play.</div>
+  </footer>
+</div>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+const SKINS = {"pilcrow":{"palette":["#e0412f","#a8261c","#fff8ec","#24141a","#f2b134"],"anchor":{"x":10,"y":14},"walkSteps":[2,2],"frames":{"idle":[["................","................","................","...1111111111...","..11111111.22...","..11113411.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...","........11.22...","........11.22...","........11.22...","........11.22...","................"],["................","................","................","...1111111111...","..11111111.22...","..11112211.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...","........11.22...","........11.22...","........11.22...","........11.22...","................"]],"walk":[["................","................","................","...1111111111...","..11111111.22...","..11113411.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...","........11.22...","........11..22..","........11..22..","........11......","................"],["................","................","................","...1111111111...","..11111111.22...","..11113411.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...",".......11..22...",".......11..22...","......11...22...","...........22...","................"]],"land":[["................","................","................","................","................","................","...1111111111...","..11111111.22...","..11112211.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...",".......11..22...","................"],["................","................","................","...1111111111...","..11111111.22...","..11113411.22...","..21111111.22...","..22111111.22...","...2211111.22...","....222111.22...","........11.22...","........11.22...","........11.22...","........11.22...","........11.22...","................"]],"hang":[[".......11..22...","........11.22...","........11.22...","........11.22...","........11.22...","....222111.22...","...2211111.22...","..22111111.22...","..21111111.22...","..11113411.22...","..11111111.22...","...1111111111...","................","................","................","................"],[".......11..22...","........11.22...","........11.22...","........11.22...","........11.22...",".....222111.22..","....2211111.22..","...22111111.22..","...21111111.22..","...11113411.22..","...11111111.22..","....1111111111..","................","................","................","................"]]}},"bookworm":{"palette":["#4a5a86","#fbf6e8","#93b8ec","#1d1b2e","#f2b134","#a7a294"],"anchor":{"x":8,"y":14},"walkSteps":[4,0],"frames":{"idle":[["................","................","................",".....1111111....","....122222421...","....133333331...","....12221111....","....1221........","....1331........","....1221........","....1221........","....1331........","....1221........","....1221........",".....11.........","................"],["................","................","................",".....1111111....","....122224421...","....133333331...","....12221111....","....1221........","....1331........","....1221........","....1221........","....1331........","....1221........","....1221........",".....11.........","................"]],"walk":[["................","................","................","................","................","................","................","................","................","................","................","..111111111111..",".12222222222241.",".13333333333331.","..111111111111..","................"],["................","................","................","................","................","................","................","......11111111..",".....1222222221.",".....1333333331.",".....1222112221.",".....1221..1221.",".....1331..1331.",".....1221..1241.","......11....11..","................"]],"land":[["................","................","................","................","................","................","................","................","................","................","................","..111111111111..",".12222222222241.",".13333333333331.","..111111111111..","................"],["................","................","................",".....1111111....","....122222421...","....133333331...","....12221111....","....1221........","....1331........","....1221........","....1221........","....1331........","....1221........","....1221........",".....11.........","................"]],"hang":[[".........6......",".........6......",".........11.....","........1221....","........1431....","........1221....","........1221....","........1331....","....11..1221....","...1221.1221....","...1331.1331....","...122212221....","...122222221....","....1333331.....",".....11111......","................"],[".........6......","..........6.....","..........11....",".........1221...",".........1431...",".........1221...",".........1221...",".........1331...",".....11..1221...","....1221.1221...","....1331.1331...","....122212221...","....122222221...",".....1333331....","......11111.....","................"]]}},"cassette":{"palette":["#30343f","#9aa3b2","#f6e9cc","#ffffff","#262a35","#ff7a3d","#7a4a2c","#ff5d8f"],"anchor":{"x":8,"y":14},"walkSteps":[2,2],"frames":{"idle":[["................","................","..111111111111..",".12222222222221.",".12666666666621.",".12333333333321.",".12344455444321.",".12345455454321.",".12344455444321.",".12333333333321.",".12222222222221.","..111111111111..","....2......2....","....2......2....","...22.....22....","................"],["................","................","..111111111111..",".12222222222221.",".12666666666621.",".12333333333321.",".12355555555321.",".12344455444321.",".12355555555321.",".12333333333321.",".12222222222221.","..111111111111..","....2......2....","....2......2....","...22.....22....","................"]],"walk":[["................","................","..111111111111..",".12222222222221.",".12666666666621.",".12333333333321.",".12344455444321.",".12345455454321.",".12344455444321.",".12333333333321.",".12222222222221.","..111111111111..","....2......2....","....2.....2.....","...22....22.....","................"],["................","................","..111111111111..",".12222222222221.",".12666666666621.",".12333333333321.",".12345455454321.",".12354555545321.",".12345455454321.",".12333333333321.",".12222222222221.","..111111111111..","....2......2....",".....2.....2....","....22.....22...","................"]],"land":[["................","................","................","................","..111111111111..",".12222222222221.",".12666666666621.",".12333333333321.",".12355555555321.",".12344455444321.",".12355555555321.",".12333333333321.",".12222222222221.","..111111111111..","...22.....22....","................"],["................","................","..111111111111..",".12222222222221.",".12666666666621.",".12333333333321.",".12344455444321.",".12345455454321.",".12344455444321.",".12333333333321.",".12222222222221.","..111111111111..","....2......2....","....2......2....","...22.....22....","................"]],"hang":[["......7..7......","......7..7......","..111171171111..",".12222722722221.",".12666766766621.",".12333733733321.",".12344455444321.",".12345455454321.",".12344455444321.",".12333333333321.",".12222222222221.","..111111111111..","....2......2....","....2......2....","....2......2....","...22.....22...."],["......7..7......","......7..7......","...111171171111.","..12222722722221","..12666766766621","..12333733733321","..12344455444321","..12345455454321","..12344455444321","..12333333333321","..12222222222221","...111111111111.",".....2......2...",".....2......2...",".....2......2...","....22.....22..."]]}}};
+const BEAT = {"heardMs":693100,"steadyMs":330700,"segments":[{"track":1,"from":6000,"to":13100,"bpm":null},{"track":1,"from":13100,"to":29400,"bpm":194.5,"halves":true},{"track":1,"from":29400,"to":50700,"bpm":null},{"track":1,"from":50700,"to":52800,"bpm":193.6,"halves":true},{"track":1,"from":69300,"to":77500,"bpm":null},{"track":1,"from":77500,"to":102900,"bpm":97.1},{"track":2,"from":108800,"to":114800,"bpm":null},{"track":2,"from":114800,"to":141300,"bpm":110.5},{"track":2,"from":141300,"to":160700,"bpm":null},{"track":2,"from":160700,"to":235000,"bpm":110.5},{"track":2,"from":235000,"to":253300,"bpm":null},{"track":2,"from":253300,"to":267600,"bpm":109.7},{"track":2,"from":267600,"to":278800,"bpm":null},{"track":2,"from":278800,"to":281900,"bpm":143.5},{"track":2,"from":281900,"to":302300,"bpm":null},{"track":2,"from":302300,"to":338900,"bpm":110.8},{"track":2,"from":338900,"to":344000,"bpm":null},{"track":2,"from":344000,"to":356200,"bpm":109.8},{"track":2,"from":356200,"to":360200,"bpm":null},{"track":3,"from":365500,"to":371600,"bpm":null},{"track":3,"from":371600,"to":385900,"bpm":105.2},{"track":3,"from":385900,"to":481600,"bpm":null},{"track":3,"from":481600,"to":488800,"bpm":105.5},{"track":3,"from":488800,"to":494800,"bpm":208.8,"halves":true},{"track":3,"from":494800,"to":581600,"bpm":null},{"track":4,"from":586700,"to":603900,"bpm":null},{"track":4,"from":603900,"to":639400,"bpm":140.2},{"track":4,"from":639400,"to":661800,"bpm":null},{"track":4,"from":661800,"to":699400,"bpm":139.8},{"track":4,"from":699400,"to":703400,"bpm":280,"halves":true},{"track":4,"from":703400,"to":716600,"bpm":null},{"track":4,"from":716600,"to":731900,"bpm":139.8}]};
+const LEVELS = {"seconds":731,"segments":[{"from":0,"to":1009,"level":"silent"},{"from":1009,"to":52247,"level":"loud"},{"from":52247,"to":64727,"level":"silent"},{"from":64727,"to":139966,"level":"loud"},{"from":139966,"to":143027,"level":"quiet"},{"from":143027,"to":153887,"level":"medium"},{"from":153887,"to":155926,"level":"quiet"},{"from":155926,"to":163367,"level":"medium"},{"from":163367,"to":191536,"level":"loud"},{"from":191536,"to":198596,"level":"medium"},{"from":198596,"to":202136,"level":"loud"},{"from":202136,"to":208858,"level":"medium"},{"from":208858,"to":261286,"level":"loud"},{"from":261286,"to":262486,"level":"medium"},{"from":262486,"to":294674,"level":"quiet"},{"from":294674,"to":298754,"level":"medium"},{"from":298754,"to":331094,"level":"loud"},{"from":331094,"to":361994,"level":"quiet"},{"from":361994,"to":368774,"level":"medium"},{"from":368774,"to":581214,"level":"loud"},{"from":581214,"to":582414,"level":"medium"},{"from":582414,"to":587514,"level":"quiet"},{"from":587514,"to":595975,"level":"medium"},{"from":595975,"to":731034,"level":"loud"}],"tracks":[{"n":1,"from":0,"to":102687},{"n":2,"from":102687,"to":359434},{"n":3,"from":359434,"to":580634},{"n":4,"from":580634,"to":731034}],"pause":{"from":52226,"to":63247}};
+const ORDER = ["pilcrow", "bookworm", "cassette"];
+/** The row the nod takes out (a repeated row of legs or body), so the body dips while the feet stay on the floor. */
+const KNEE = { pilcrow: 11, bookworm: 10, cassette: 12 };
+const TEMPOS = [
+  { bpm: 97, track: 1 },
+  { bpm: 110, track: 2 },
+  { bpm: 140, track: 4 },
+];
+const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const total = LEVELS.seconds * 1000;
+const pct = (ms) => `${(100 * ms) / total}%`;
+const clock = (ms) => {
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+
+// --- The recording's bands --------------------------------------------------------------------------------------
+const chart = document.getElementById("chart");
+const tip = document.getElementById("tip");
+function hover(node, text) {
+  node.addEventListener("pointermove", (e) => {
+    tip.textContent = text;
+    tip.hidden = false;
+    const w = tip.offsetWidth;
+    tip.style.left = `${Math.min(window.innerWidth - w - 8, Math.max(8, e.clientX - w / 2))}px`;
+    tip.style.top = `${e.clientY - 34}px`;
+  });
+  node.addEventListener("pointerleave", () => (tip.hidden = true));
+}
+const tracksRow = el("div", "row tracks");
+for (const t of LEVELS.tracks) {
+  const label = el("div", "track-label");
+  label.append(el("span", "word", "Track "), document.createTextNode(String(t.n)));
+  label.style.left = pct(t.from);
+  tracksRow.append(label);
+}
+const beatWrap = el("div", "row");
+const beatBand = el("div", "row band");
+const pause = el("div", "seg paused");
+pause.style.left = pct(LEVELS.pause.from);
+pause.style.width = pct(LEVELS.pause.to - LEVELS.pause.from);
+hover(pause, `Track 1 · ${clock(LEVELS.pause.from)}–${clock(LEVELS.pause.to)} · your pause`);
+beatBand.append(pause);
+const steady = BEAT.segments.filter((s) => s.bpm !== null);
+/** Each track's tempo, as the stats name it; a stretch within 3% of it is labelled with it. */
+const TRACK_BPM = { 1: 97, 2: 110, 3: 105, 4: 140 };
+const named = (s) => (Math.abs(s.bpm / TRACK_BPM[s.track] - 1) < 0.03 ? TRACK_BPM[s.track] : Math.round(s.bpm));
+for (const s of steady) {
+  const seg = el("div", `seg ${s.halves ? "halves" : "beat"}`);
+  seg.style.left = pct(s.from);
+  seg.style.width = pct(s.to - s.from);
+  const share = (s.to - s.from) / total;
+  if (!s.halves && share > 0.045) seg.append(el("span", share > 0.08 ? "bpm" : "bpm long", String(named(s))));
+  hover(seg, `Track ${s.track} · ${clock(s.from)}–${clock(s.to)} · ${s.halves ? "at its half-beats, " : "steady at "}${s.bpm.toFixed(1)} BPM`);
+  beatBand.append(seg);
+}
+beatWrap.append(beatBand);
+for (const t of LEVELS.tracks.slice(1)) {
+  const b = el("div", "boundary");
+  b.style.left = pct(t.from);
+  beatWrap.append(b);
+}
+const levelName = el("div", "band-name", "loudness, for comparison");
+const levelBand = el("div", "row band thin");
+for (const s of LEVELS.segments) {
+  const seg = el("div", `seg ${s.level}`);
+  seg.style.left = pct(s.from);
+  seg.style.width = pct(s.to - s.from);
+  hover(seg, `${clock(s.from)}–${clock(s.to)} · ${s.level}`);
+  levelBand.append(seg);
+}
+const axis = el("div", "row axis");
+for (let m = 0; m * 60_000 <= total; m += 2) {
+  const tick = el("div", m % 4 ? "tick minor" : "tick", `${m}:00`);
+  tick.style.left = pct(m * 60_000);
+  axis.append(tick);
+}
+chart.append(tracksRow, beatWrap, levelName, levelBand, axis);
+
+const legend = document.getElementById("legend");
+for (const [cls, text] of [
+  ["beat", "a steady beat (its tempo, BPM)"],
+  ["halves", "at its half-beats"],
+  ["none", "no steady beat"],
+  ["paused", "your pause"],
+  ["loud", "loud"],
+  ["medium", "medium"],
+  ["quiet", "quiet"],
+]) {
+  const k = el("span", "key");
+  k.append(el("span", `swatch ${cls}`), document.createTextNode(text));
+  legend.append(k);
+}
+document.getElementById("stats").innerHTML =
+  `<span>steady <b>46%</b> of the time</span><span>by track <b>47%</b> · <b>65%</b> · <b>12%</b> · <b>61%</b></span>` +
+  `<span>tempos <b>97</b> · <b>110</b> · <b>105</b> · <b>140</b></span><span>at its half-beats <b>4%</b></span>`;
+
+const tbody = document.querySelector("#table tbody");
+for (const s of steady) {
+  const tr = el("tr");
+  for (const v of [clock(s.from), clock(s.to), `Track ${s.track}`, `${s.bpm.toFixed(1)} BPM`, s.halves ? "half-beats" : "beats"]) {
+    tr.append(el("td", "", v));
+  }
+  tbody.append(tr);
+}
+
+// --- Sprites, from the creatures' real frames ---------------------------------------------------------------------
+const NS = "http://www.w3.org/2000/svg";
+function sprite() {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("shape-rendering", "crispEdges");
+  svg.setAttribute("aria-hidden", "true");
+  return svg;
+}
+function draw(svg, id, frame, facing = 1) {
+  svg.replaceChildren();
+  const g = document.createElementNS(NS, "g");
+  if (facing < 0) g.setAttribute("transform", "translate(16 0) scale(-1 1)");
+  const palette = SKINS[id].palette;
+  frame.forEach((row, y) => {
+    let x = 0;
+    while (x < row.length) {
+      const c = row[x];
+      let end = x + 1;
+      while (end < row.length && row[end] === c) end++;
+      if (c !== ".") {
+        const r = document.createElementNS(NS, "rect");
+        r.setAttribute("x", x);
+        r.setAttribute("y", y);
+        r.setAttribute("width", end - x);
+        r.setAttribute("height", 1);
+        r.setAttribute("fill", palette[Number(c) - 1]);
+        g.append(r);
+      }
+      x = end;
+    }
+  });
+  svg.append(g);
+}
+const standing = (id) => SKINS[id].frames.idle[0];
+const blink = (id) => SKINS[id].frames.idle[1];
+function nod(id) {
+  const f = standing(id);
+  const k = KNEE[id];
+  return [".".repeat(f[0].length), ...f.slice(0, k), ...f.slice(k + 1)];
+}
+
+// --- One shared beat ----------------------------------------------------------------------------------------------
+// Each stage plays a program: given the half-beat it's on (even: on a beat), it draws what the pet shows then. A
+// change happens only on a half-beat, as the pet's own changes would.
+const beat = { bpm: 110, t0: 0, playing: false, stages: [] };
+const half = () => 30_000 / beat.bpm;
+/** Bobs are two changes a beat; above this tempo that's over the budget, so it bobs on every other beat. */
+const BOB_MAX_BPM = 115;
+
+const PROGRAMS = {
+  /** A: it walks in time, stands a bar, turns, walks back. Steps on the half-beats, or on the beats above 120 BPM. */
+  walk: (id) => {
+    const room = () => 24;
+    const steps = SKINS[id].walkSteps;
+    let x = 0, facing = 1, frame = 0, phase = "walk", left = 8, wait = 0;
+    return {
+      rest: (svg) => { svg.style.transform = ""; draw(svg, id, standing(id)); },
+      step(svg, n) {
+        const every = beat.bpm <= 120 ? 1 : 2;
+        if (phase === "walk") {
+          if (n % every) return;
+          frame = 1 - frame;
+          x += facing * steps[frame];
+          left -= 1;
+          if (left <= 0 || x >= room() || x <= 0) { x = Math.max(0, Math.min(room(), x)); phase = "stand"; wait = 8; }
+          draw(svg, id, SKINS[id].frames.walk[frame], facing);
+        } else {
+          if (n % 2) { if (wait === 4) draw(svg, id, standing(id), facing); return; }
+          wait -= 2;
+          if (wait === 4) draw(svg, id, blink(id), facing); // a blink on a beat
+          else if (wait <= 0) { facing = -facing; phase = "walk"; left = 8; draw(svg, id, standing(id), facing); }
+          else if (wait === 6) draw(svg, id, standing(id), facing);
+        }
+        svg.style.transform = `translateX(${x * 4}px)`;
+      },
+    };
+  },
+  /** B: down on the beat, up on the half-beat. */
+  bob: (id, kind) => {
+    const down = kind === "squat" ? SKINS[id].frames.land[0] : nod(id);
+    return {
+      rest: (svg) => draw(svg, id, standing(id)),
+      step(svg, n) {
+        const every = beat.bpm > BOB_MAX_BPM ? 4 : 2;
+        const at = n % every;
+        if (at === 0) draw(svg, id, down);
+        else if (at === 1) draw(svg, id, standing(id));
+      },
+    };
+  },
+  /** C: a step in place with each beat, a turn every fourth. */
+  steps: (id) => {
+    let facing = 1;
+    return {
+      rest: (svg) => draw(svg, id, standing(id)),
+      step(svg, n) {
+        if (n % 2) return;
+        const k = n / 2;
+        if (k > 0 && k % 4 === 0) facing = -facing;
+        draw(svg, id, SKINS[id].frames.walk[k % 2], facing);
+      },
+    };
+  },
+};
+
+/** A stage: a sprite playing a program against the shared beat, `delay()` ms late. */
+function stage(host, id, make, delay = () => 0) {
+  const svg = sprite();
+  host.append(svg);
+  let timer = null, n = 0, prog = make();
+  prog.rest(svg);
+  const s = {
+    restart() {
+      clearTimeout(timer);
+      prog = make();
+      prog.rest(svg);
+      n = 0;
+      const tick = () => {
+        const now = performance.now();
+        // Behind by more than a beat (a hidden tab): start the program over where the beat is now.
+        const due = Math.floor((now - beat.t0 - delay()) / half());
+        if (due > n + 2) { prog = make(); n = due; }
+        prog.step(svg, n);
+        n += 1;
+        timer = setTimeout(tick, Math.max(0, beat.t0 + n * half() + delay() - performance.now()));
+      };
+      timer = setTimeout(tick, Math.max(0, beat.t0 + delay() - performance.now()));
+    },
+    halt() {
+      clearTimeout(timer);
+      timer = null;
+      prog = make();
+      prog.rest(svg);
+    },
+  };
+  beat.stages.push(s);
+  return s;
+}
+
+// --- The options --------------------------------------------------------------------------------------------------
+const OPTIONS = [
+  {
+    letter: "A",
+    title: "It keeps time",
+    idea: "No new move: what it already does lands on the beat. Its steps fall on the beats or half-beats, and its sway under the card and its blinks come on a beat.",
+    variants: [{ program: "walk", wide: true }],
+    rules: [
+      ["walking, climbing", "Steps on the half-beats, or on the beats above 120 BPM: about its usual pace."],
+      ["hanging", "Its sway comes every second beat."],
+      ["standing", "Its blinks come on a beat."],
+      ["no steady beat", "As it is now."],
+    ],
+    facts: [
+      ["New art", "None"],
+      ["CPU", "No more than today: the same changes, moved onto the beats"],
+      ["Your 12 minutes", "Whenever it moves while the beat is steady: 46% of the time"],
+    ],
+    watch: "<b>Watch for:</b> it's subtle. It reads as walking in step, not as dancing, so it's the base the others build on.",
+  },
+  {
+    letter: "B",
+    title: "It bobs",
+    idea: "Standing on a floor (the top, or its shelf), it bobs: down on the beat, back up halfway to the next.",
+    variants: [
+      { program: "bob", kind: "nod", name: "a nod: its standing frame, one pixel lower above the knees" },
+      { program: "bob", kind: "squat", name: "a squat: its landing pose" },
+    ],
+    rules: [
+      ["on the beat", "Down: the nod, or the squat."],
+      ["halfway", "Back up."],
+      ["above 115 BPM", "On every other beat, to stay within the budget (try 140)."],
+    ],
+    facts: [
+      ["New art", "None"],
+      ["CPU", "About 1% of a core while it bobs: two changes a beat, 220 a minute at 110 BPM"],
+      ["Your 12 minutes", "Depends on question 1"],
+    ],
+    watch: "<b>Watch for:</b> the squat is a lot on every beat, and the bookworm goes flat. The nod is small enough to keep up for minutes.",
+  },
+  {
+    letter: "C",
+    title: "It steps and turns",
+    idea: "It dances in place: a step with each beat, and a turn every fourth.",
+    variants: [{ program: "steps" }],
+    rules: [
+      ["each beat", "A step in place, from its walk."],
+      ["every 4th beat", "It turns round. That's the app's count, not the bar's: it doesn't know where a bar starts."],
+    ],
+    facts: [
+      ["New art", "None"],
+      ["CPU", "About 0.6% of a core: some 140 changes a minute at 110 BPM"],
+      ["Your 12 minutes", "Depends on question 1"],
+    ],
+    watch: "<b>Watch for:</b> it can read as walking on the spot.",
+  },
+  {
+    letter: "D",
+    title: "A dance of its own",
+    idea: "A short dance drawn for it: a sway, a hop, a spin, from your references.",
+    variants: [{ empty: "A new dance: not drawn yet" }],
+    rules: [
+      ["drawn", "For one creature first, for your review, then for the other two."],
+      ["danced", "On the beat, like B or C."],
+    ],
+    facts: [
+      ["New art", "2–4 frames for each of the 3 creatures"],
+      ["CPU", "Like B or C"],
+      ["Your 12 minutes", "Depends on question 1"],
+    ],
+    watch: "<b>Watch for:</b> it's a new look, so like the listening pose it starts with your references.",
+  },
+];
+const optionsEl = document.getElementById("options");
+for (const o of OPTIONS) {
+  const art = el("article", "option");
+  art.id = `option-${o.letter.toLowerCase()}`;
+  const head = el("div", "option-head");
+  head.append(el("div", "letter", o.letter), el("h3", "", o.title), el("p", "", o.idea));
+  art.append(head);
+  for (const v of o.variants) {
+    const block = el("div", "variant");
+    if (v.name) block.append(el("div", "variant-name", v.name));
+    const poses = el("div", "poses");
+    if (v.empty) {
+      const fig = el("figure", "pose");
+      const st = el("div", "stage empty");
+      st.append(el("span", "", v.empty));
+      fig.append(st, el("figcaption", "", "all three"));
+      poses.append(fig);
+    } else {
+      for (const id of ORDER) {
+        const fig = el("figure", "pose");
+        const st = el("div", `stage${v.wide ? " wide" : ""}`);
+        st.setAttribute("aria-hidden", "true");
+        fig.append(st, el("figcaption", "", id));
+        poses.append(fig);
+        stage(st, id, () => PROGRAMS[v.program](id, v.kind));
+      }
+    }
+    block.append(poses);
+    art.append(block);
+  }
+  const rules = el("dl", "rules");
+  for (const [label, text] of o.rules) rules.append(el("dt", "", label), el("dd", "", text));
+  const facts = el("div", "facts");
+  for (const [k, v] of o.facts) {
+    const f = el("div", "fact");
+    f.append(el("span", "", k), el("div", "", v));
+    facts.append(f);
+  }
+  const watch = el("p", "watch");
+  watch.innerHTML = o.watch;
+  art.append(rules, facts, watch);
+  optionsEl.append(art);
+}
+
+// The try-it pet in question 2: the nod, as late as the slider says.
+const delayInput = document.getElementById("delay");
+const delayOut = document.getElementById("delay-out");
+const lateBy = () => Number(delayInput.value);
+delayInput.addEventListener("input", () => (delayOut.textContent = `${lateBy()} ms`));
+stage(document.getElementById("tryit-stage"), "pilcrow", () => PROGRAMS.bob("pilcrow", "nod"), lateBy);
+
+// --- The click ----------------------------------------------------------------------------------------------------
+let audio = null, clickOn = false, nextClick = 0, clickTimer = null;
+const pips = () => document.querySelectorAll(".pip");
+function blip(at) {
+  const o = audio.createOscillator();
+  const g = audio.createGain();
+  o.type = "sine";
+  o.frequency.value = 1320;
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(0.25, at + 0.003);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + 0.06);
+  o.connect(g).connect(audio.destination);
+  o.start(at);
+  o.stop(at + 0.07);
+}
+/** Clicks for the beats in the next 200 ms, on the audio clock, mapped from the page's clock where it shows each sound. */
+function scheduleClicks() {
+  clearTimeout(clickTimer);
+  if (!audio || !clickOn || !beat.playing) return;
+  const now = performance.now();
+  const ts = audio.getOutputTimestamp ? audio.getOutputTimestamp() : null;
+  const toAudio = (t) => (ts && ts.performanceTime ? ts.contextTime + (t - ts.performanceTime) / 1000 : audio.currentTime + (t - now) / 1000);
+  const period = 2 * half();
+  let k = Math.max(nextClick, Math.ceil((now - beat.t0) / period));
+  for (; beat.t0 + k * period <= now + 200; k++) {
+    const t = beat.t0 + k * period;
+    const at = toAudio(t);
+    if (at > audio.currentTime) blip(at);
+    setTimeout(() => {
+      for (const p of pips()) p.classList.add("lit");
+      setTimeout(() => { for (const p of pips()) p.classList.remove("lit"); }, 90);
+    }, Math.max(0, t - now));
+  }
+  nextClick = k;
+  clickTimer = setTimeout(scheduleClicks, 60);
+}
+
+// --- Controls -----------------------------------------------------------------------------------------------------
+const playBtn = document.getElementById("play");
+const clickBtns = [document.getElementById("click"), document.getElementById("click-2")];
+const temposEl = document.getElementById("tempos");
+const tempoBtns = TEMPOS.map((t) => {
+  const b = el("button", "", `${t.bpm} BPM`);
+  b.type = "button";
+  b.id = `tempo-${t.bpm}`;
+  b.title = `Track ${t.track}'s tempo`;
+  b.setAttribute("aria-pressed", String(t.bpm === beat.bpm));
+  b.addEventListener("click", () => {
+    beat.bpm = t.bpm;
+    for (const x of tempoBtns) x.setAttribute("aria-pressed", String(x === b));
+    if (beat.playing) start();
+  });
+  temposEl.append(b, document.createTextNode(" "));
+  return b;
+});
+function start() {
+  beat.t0 = performance.now() + 120;
+  beat.playing = true;
+  nextClick = 0;
+  for (const s of beat.stages) s.restart();
+  playBtn.textContent = "Pause";
+  playBtn.setAttribute("aria-pressed", "false");
+  scheduleClicks();
+}
+function stop() {
+  beat.playing = false;
+  for (const s of beat.stages) s.halt();
+  clearTimeout(clickTimer);
+  playBtn.textContent = "Play";
+  playBtn.setAttribute("aria-pressed", "true");
+}
+playBtn.addEventListener("click", () => (beat.playing ? stop() : start()));
+const setClick = (on) => {
+  clickOn = on;
+  for (const b of clickBtns) b.setAttribute("aria-pressed", String(on));
+};
+const toggleClick = () => {
+  setClick(!clickOn);
+  if (clickOn) {
+    try {
+      audio ??= new AudioContext({ latencyHint: "interactive" });
+      audio.resume();
+    } catch {
+      setClick(false);
+      return;
+    }
+    if (!beat.playing) start();
+    else scheduleClicks();
+  } else {
+    clearTimeout(clickTimer);
+  }
+};
+for (const b of clickBtns) b.addEventListener("click", toggleClick);
+if (still) {
+  stop();
+  document.getElementById("player-note").textContent =
+    "Reduced motion is on, so the demos hold still until you press Play. They dance to one steady beat at the tempo you pick: your tracks' own tempos, not your music. The click is off until you turn it on.";
+} else {
+  start();
+}
+</script>

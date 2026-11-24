@@ -5732,3 +5732,51 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
   - **The dance's sheet:** what the pet does on the beat, Bluetooth's delay (PLAN.md §10 #19), and a beat giving way
     to its half-beats.
   - As before: the budget in milliseconds, D's pose, P3.
+
+## 2026-11-23 — The dance's design round: a sheet of options (nothing built)
+
+- **Your ask:** "Dance sheet first", to "Check the fixed beat by ear next?" The other choice was "Music check now".
+- **The sheet:** https://claude.ai/artifact/MGLuo63Q1MkBbD6pk469oy (private to you). Its source is
+  `docs/design/b2-dance-options.html`.
+  - Your 12 minutes (the loudness test's recording) as the fixed beat finder hears them, under the levels from the B2a
+    sheet: where the beat is steady, at what tempo, and where it was heard at its half-beats.
+  - The three creatures' real frames in their default palettes, all dancing to one steady beat at your tracks' tempos
+    (97, 110 or 140 BPM), with a click you can turn on. Under reduced motion they hold still until you press Play.
+- **The options:**
+  - **A, it keeps time.** No new move: its steps land on the beats or half-beats (whichever is nearer its usual pace),
+    its sway under the card every second beat, its blinks on a beat. No new art, no more CPU than today.
+  - **B, it bobs.** Standing on a floor: down on the beat, back up halfway. Either a nod (its standing frame one pixel
+    lower above the knees) or a squat (its landing pose). Two changes a beat: 220 a minute at 110 BPM, ~1% of a core,
+    the whole budget while it bobs; above 115 BPM it bobs on every other beat.
+  - **C, it steps and turns.** A step in place on each beat (its walk frames), a turn every fourth beat. ~140 changes a
+    minute at 110 BPM, ~0.6% of a core.
+  - **D, a dance of its own.** New art (2–4 frames for each creature), so it starts with your references.
+  - A goes with any of the others; B, C and D are what it does when it stops to dance, alone or taking turns.
+- **The questions:**
+  1. **Loud music with a beat: roam or dance?** (a) it roams in time and dances only in its pauses, (b) the beat wins
+     and it stops to dance, (c) it takes turns.
+  2. **Bluetooth** (PLAN.md §10 #19): (a) you line it up once per output device (tapping along, or a slider), which
+     doubles as the by-ear check; (b) a guess of ~180 ms when the output is Bluetooth; (c) no dancing on Bluetooth.
+     The sheet has a slider to try (a) against its click.
+  3. **When the beat gives way to its half-beats:** (a) it keeps its tempo, on every other half-beat, (b) it stops
+     until the beats come back. Doubling up would be over budget at any of your tempos.
+- **My suggestion:** A with B's nod; 1c, 2a, 3a.
+- **Numbers on the sheet** (the replay of 2026-11-23, crossed with the B2a sheet's levels; 720 s heard): steady 46%
+  (by track 47, 65, 12 and 61%); loud with a steady beat 39%, medium with one 2%, quiet with one 4%; at its half-beats
+  4%. Costs from P2b: a frame swap ~2.6 ms, a step ~5.4 ms, a budget of ~600 ms a minute.
+- **Found while making it:**
+  1. **Your music is mostly loud, and loud sends the pet round the outline** (your B2a pick). So a dance that waits
+     for it to stand would rarely show. That became question 1.
+  2. **A nod that keeps the feet on the floor** needs a frame with the body a pixel lower above the knees. It's made
+     from the standing frame by taking out one repeated row (pilcrow row 11, bookworm 10, cassette 12), not drawn.
+  3. **Today's cap of 90 changes a minute is below a bob or a step on every beat** at any of your tempos. So B, C and D
+     need the budget in milliseconds first; A fits today's cap.
+  4. **The bookworm's walk frame, in place, is its inching arch,** so in C it bows on the beat.
+  5. **Unchecked:** whether Windows tells the app an output is Bluetooth (2b needs it).
+- **Checked:** the page in the browser pane, served by the dev server from a temporary copy with the artifact's
+  doctype (deleted after): dark at desktop width, light at phone width (375 px). No console errors, no sideways scroll,
+  and the demos change on the beat (sampled in the page). One pass of fixes after that look: the stretches' tempo
+  labels (track 2's 110.5 read as 111), a Click button inside the try-it (the bar's had scrolled away), and the track
+  lines behind a label. The click's sound wasn't heard here.
+- **Not run:** no code changed, so no suite.
+- **Next:** your picks. Then, as the sheet says: the budget in milliseconds before B, C or D; your references before D.
