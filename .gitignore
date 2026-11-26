@@ -29,3 +29,6 @@ e2e/.results
 test-results
 playwright-report
 e2e/review
+
+# Motion graphics renders (motion/README.md)
+motion/out

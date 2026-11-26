@@ -1,0 +1,23 @@
+{
+  "name": "stanza-motion",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Motion graphics for Stanza, rendered with Remotion from the pet's real skin data. Not part of the app build.",
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render:mp4": "remotion render src/index.ts PetClip out/pet.mp4 --image-format=png --crf=12",
+    "render:alpha": "remotion render src/index.ts PetClipAlpha out/pet-alpha.mov --codec=prores --prores-profile=4444 --image-format=png --pixel-format=yuva444p10le",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.547",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.547"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.8",
+    "typescript": "~6.0.3"
+  }
+}

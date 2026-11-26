@@ -5509,3 +5509,41 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
   - No code or test reads either doc (searched), so no suite was run for the merge. The last full run is B2 step 2's,
     above.
 - **Next, your pick:** as B2 step 2 listed, except the home's brief: what to avoid, and up to two more references.
+
+## 2026-11-26 — Motion graphics: the tools, and a pipeline test (`motion/`)
+
+- **Your ask:** find the GitHub repos needed to make Claude-style motion graphics (the ones going round Instagram) for
+  Stanza. Collect resources if it can't run in the cloud. Nothing finished: Stanza is far from launch.
+- **Found:** most of them are [Remotion](https://github.com/remotion-dev/remotion) (React components rendered to video
+  through headless Chrome and FFmpeg) driven by Claude Code with Remotion's own agent skills
+  ([remotion-dev/skills](https://github.com/remotion-dev/skills)). The close alternative is
+  [HyperFrames](https://github.com/heygen-com/hyperframes) (HeyGen, Apache 2.0, plain HTML and GSAP, with its own
+  skills). Both were cloned and read.
+- **Picked: Remotion**, because Stanza is React. The video imports the app's own `Sprite.tsx`, `registry.ts` and
+  `dress()`, so the pet in a video is drawn by the app's code from `companions/*/companion.json`.
+  - **Licence:** free for individuals and companies of up to 3 people (Remotion's licence FAQ). Stanza is a personal
+    project. NextChat work would need its own Company License at 4 or more people.
+  - HyperFrames would mean redrawing the pet outside the app's code. It's the fallback if the licence becomes a problem.
+- **Built:** `motion/`, its own package (Remotion 4.0.547), outside everything the app builds or tests. One test clip:
+  the pilcrow walking across a grey card. No text, no design: the look of a real video waits for a design round.
+  `motion/README.md` has the resources, the commands and the pixel-art rules.
+- **Surprises:**
+  1. Remotion's default frame format is JPEG, which rings round hard pixel edges. `remotion.config.ts` sets PNG.
+  2. The app's code imports `react` from `src/`, which resolves to the root's `node_modules`. That's absent in a fresh
+     clone, and a second copy of React when it's present. The config makes every bare import resolve from `motion/`
+     first.
+  3. It all rendered in the cloud with the container's preinstalled headless Chrome (`--browser-executable`). Windows
+     is untested.
+- **Checks run (Linux cloud container):**
+  - `npm run typecheck`: clean, including the app files it imports.
+  - `npm run render:mp4`: 240 frames, 1080×1920, 30 fps, H.264, 44.5 kB, in about 26 s.
+  - `npm run render:alpha`: ProRes 4444 with alpha, 8.6 MB.
+  - `remotion studio`: serves and builds (HTTP 200).
+  - **Exact stills against the skin file:** at video frames 120 and 128 (walk frames 0 and 1, after 32 and 34 art
+    pixels of steps), all 2,073,600 pixels match.
+  - **ProRes against the exact still:** 0 difference. Alpha is only 0 or 255.
+  - **MP4 against the exact still:** up to 9/255 off per channel (2.2 on average in the pet), from colour-space
+    rounding.
+  - The app's suites weren't run: nothing in `src/`, `e2e/` or the root config changed.
+- **Next, your pick:** 2–3 links to the Instagram motion graphics you mean, and what to avoid. Then a sheet of options,
+  as for any look.
