@@ -5509,3 +5509,36 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
   - No code or test reads either doc (searched), so no suite was run for the merge. The last full run is B2 step 2's,
     above.
 - **Next, your pick:** as B2 step 2 listed, except the home's brief: what to avoid, and up to two more references.
+
+## 2026-11-26 — H0 groundwork: prior-art research and five concepts for the home (docs only)
+
+- **What you asked:** the current visuals are "still too generic and ai coded". Two agents, one for research and one
+  for ideas. "No new direction changes JUST design"; something that hasn't been done before.
+- **What was done** (the Linux cloud container):
+  - Screenshots of T1 in the dev harness (a track playing, Spotify not running) and of the pet lab:
+    `docs/design/h0/t1-typical.png`, `t1-idle.png`.
+  - **Research** (~90 searches): `docs/design/h0/research.md`. Most pages wouldn't open from this network, so most
+    claims come from search summaries; the ones read directly are tagged [fetched].
+  - **Ideas:** 31 raw concepts, 5 finalists, then revised against the research: `docs/design/h0/ideas.md` (its §8
+    replaces its §4–§5).
+- **Findings:**
+  - T1 matches the published "AI look" almost tell for tell, including the list in Anthropic's own frontend-design
+    skill [fetched]: tinted near-black, one vermilion accent, a serif display title, monospace labels, fade-up
+    entrances. It also breaks §0's bar (soft shadows, a gradient placeholder).
+  - Pixel style alone doesn't escape it: a pixel font on a dark card with one accent is the next generic look, and
+    unchanged stock palettes (PICO-8, DB32, Endesga) read as an asset pack (research §1.2, §5.1).
+  - A proposed "what to avoid" list, mapped to T1: research §7c. It is §10 #11's open half, so it waits for you.
+- **The five finalists** (ideas §8.3): Segment Sheet, Loom, Keepsake Den, Box Seat, Archipelago. The idea agent's
+  bet: Segment Sheet; its sheet: Segment Sheet, Loom, Keepsake Den.
+- **Surprises and conflicts:**
+  - **Deskworm** (Steam, January 2026), a desktop worm pet, overlaps the bookworm species (research §2, from a search
+    summary). Nothing changed.
+  - **Segment Sheet vs D23 and D26.** It draws the pet on screen as one-colour segments. Palettes, accessories, user
+    pets and artist pets would flatten to one ink colour while the pet is in the home. It also moves the brain from
+    continuous edges to a fixed graph of cels, and the pet no longer climbs or hangs outside the card.
+  - **Loom vs B1's spec.** B1 keeps per-track totals (plays, skips, the last time, PLAN.md §4d). Loom needs each
+    listen in order with how far it got. Picking Loom means changing B1's spec before B1 is built.
+- **Untouched:** all code and tests, PLAN.md, HOME.md, COMPANION.md, COPY.md, CLAUDE.md.
+- **Checks run:** `git diff --stat` (below, in the commit). No code changed, so no suite was run.
+- **Next, your pick:** three of the five to draw as the H0 sheet (PLAN.md §4c step 2); the avoid list; and, if
+  Segment Sheet is one of them, whether the pet may be one colour in the home.
