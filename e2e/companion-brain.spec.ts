@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
-  BUDGET_PER_MINUTE,
+  BUDGET_MS_PER_MINUTE,
   COARSE,
   COUNT,
   QUIET,
@@ -35,7 +35,7 @@ test("while music plays, every creature stays on its edge and within the change 
   });
   for (const [id, times] of Object.entries(await changes(page))) {
     expect(times.length, `${id}: alive`).toBeGreaterThan(20);
-    expect(busiestMinute(times), `${id}: busiest minute`).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
+    expect(busiestMinute(times), `${id}: busiest minute`).toBeLessThanOrEqual(BUDGET_MS_PER_MINUTE);
   }
   expect([...seen]).toEqual(expect.arrayContaining(["idle", "walk", "sit"]));
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);

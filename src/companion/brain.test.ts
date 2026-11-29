@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Loudness } from "../types/player";
 import {
-  BUDGET_PER_MINUTE,
+  BUDGET_MS_PER_MINUTE,
+  COST_MS,
   DROWSY_MS,
   FALL_TICK_MS,
   NOTICE_MS,
@@ -9,6 +10,7 @@ import {
   TEMPERS,
   advance,
   carry,
+  changeCost,
   createBrain,
   drop,
   nextChangeAt,
@@ -35,15 +37,17 @@ const key = (p: Pose) =>
 
 interface Run {
   brain: Brain;
-  /** Every visible change: when, and the pose it showed. */
-  changes: { t: number; pose: Pose }[];
+  /** Every visible change: when, the pose it showed, and what it cost (ms, as the brain counts it). */
+  changes: { t: number; pose: Pose; ms: number }[];
 }
+
+const shown = (p: Pose) => ({ mode: p.animation, frame: p.frame, surface: p.surface, x: p.x, facing: p.facing, air: p.air });
 
 /** Runs the brain from `from` to `to` exactly as the component would: one timer for the next due change. */
 function run(skin: Skin, world: World, brain: Brain, from: number, to: number): Run {
   let b = brain;
   const changes: Run["changes"] = [];
-  let shown = key(pose(b));
+  let last = pose(b);
   let t = from;
   for (;;) {
     const at = nextChangeAt(b, skin, world);
@@ -51,20 +55,22 @@ function run(skin: Skin, world: World, brain: Brain, from: number, to: number): 
     expect(at, "a due time never goes backwards").toBeGreaterThanOrEqual(t);
     t = at;
     b = advance(b, skin, world, at);
-    if (key(pose(b)) !== shown) {
-      shown = key(pose(b));
-      changes.push({ t: at, pose: pose(b) });
+    if (key(pose(b)) !== key(last)) {
+      changes.push({ t: at, pose: pose(b), ms: changeCost(skin, shown(last), shown(pose(b))) });
+      last = pose(b);
     }
   }
   return { brain: b, changes };
 }
 
-/** The most changes in any window of a minute. */
-function busiestMinute(times: number[]): number {
+/** The most CPU the changes spent in any window of a minute, ms. */
+function busiestMinute(changes: readonly { t: number; ms: number }[]): number {
   let most = 0;
-  for (let i = 0, j = 0; i < times.length; i++) {
-    while (times[i] - times[j] >= MINUTE) j++;
-    most = Math.max(most, i - j + 1);
+  let sum = 0;
+  for (let i = 0, j = 0; i < changes.length; i++) {
+    sum += changes[i].ms;
+    while (changes[i].t - changes[j].t >= MINUTE) sum -= changes[j++].ms;
+    most = Math.max(most, sum);
   }
   return most;
 }
@@ -86,9 +92,9 @@ describe("companion brain", () => {
       const world: World = { ...playing, edge: { length: 160, noSit: [[40, 60]] } };
       for (const seed of [1, 2, 3]) {
         const { changes } = run(skin, world, createBrain(skin, world, 0, seed), 0, 60 * MINUTE);
-        const times = changes.map((c) => c.t);
-        expect(busiestMinute(times), `seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
-        expect(times.length / 60, `seed ${seed}: changes per minute on average`).toBeLessThan(BUDGET_PER_MINUTE);
+        expect(busiestMinute(changes), `seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_MS_PER_MINUTE);
+        const spent = changes.reduce((sum, c) => sum + c.ms, 0);
+        expect(spent / 60, `seed ${seed}: ms a minute on average`).toBeLessThan(BUDGET_MS_PER_MINUTE);
         for (const { pose: p } of changes) {
           expect(p.surface, "without an outline it never leaves the top").toBe("top");
           expect(p.x).toBeGreaterThanOrEqual(0);
@@ -107,9 +113,30 @@ describe("companion brain", () => {
     const frantic: Skin = JSON.parse(JSON.stringify(SKINS.pilcrow));
     for (const name of ["idle", "sit", "sleep"] as const) frantic.animations[name].durations = frantic.animations[name].frames.map(() => 100);
     const { changes } = run(frantic, playing, createBrain(frantic, playing, 0, 1), 0, 30 * MINUTE);
-    const busiest = busiestMinute(changes.map((c) => c.t));
-    expect(busiest).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
-    expect(busiest, "the budget is what held it back").toBeGreaterThan(BUDGET_PER_MINUTE - 5);
+    const busiest = busiestMinute(changes);
+    expect(busiest).toBeLessThanOrEqual(BUDGET_MS_PER_MINUTE);
+    expect(busiest, "the budget is what held it back").toBeGreaterThan(BUDGET_MS_PER_MINUTE - 3 * COST_MS.both);
+    // In milliseconds (B2), cheap changes go further: a blink is a frame swap, so far more than the old cap of 90 a
+    // minute fit when it mostly blinks.
+    let most = 0;
+    for (let i = 0, j = 0; i < changes.length; i++) {
+      while (changes[i].t - changes[j].t >= MINUTE) j++;
+      most = Math.max(most, i - j + 1);
+    }
+    expect(most, "changes in the busiest minute").toBeGreaterThan(150);
+  });
+
+  it("counts each change at what its kind costs: a frame swap, a move, or both", () => {
+    const skin = SKINS.pilcrow;
+    const at = { mode: "idle", frame: 0, surface: "top", x: 40, facing: 1, air: null } as const;
+    expect(changeCost(skin, at, at), "nothing visible").toBe(0);
+    expect(changeCost(skin, at, { ...at, frame: 1 }), "a blink").toBe(COST_MS.frame);
+    expect(changeCost(skin, { ...at, mode: "walk" }, { ...at, mode: "walk", frame: 1, x: 42 }), "a walk frame").toBe(COST_MS.both);
+    expect(changeCost(skin, at, { ...at, facing: -1 }), "a turn on the top: its feet are off-centre, so the box moves").toBe(COST_MS.both);
+    const side = { ...at, mode: "climb", surface: "left" } as const;
+    expect(changeCost(skin, side, { ...side, facing: -1 }), "a turn on a side isn't shown").toBe(0);
+    const held = { ...at, mode: "held", air: { x: 10, y: -20 } } as const;
+    expect(changeCost(skin, held, { ...held, air: { x: 12, y: -20 } }), "carried a step, the same frame").toBe(COST_MS.move);
   });
 
   it("walks by the skin's steps: the bookworm inches (head planted, then 4 px)", () => {
@@ -232,8 +259,7 @@ describe("companion brain around the card (C3a)", () => {
       for (const seed of [1, 2, 3]) {
         const start = createBrain(skin, around, 0, seed);
         const { changes } = run(skin, around, start, 0, 60 * MINUTE);
-        const times = changes.map((c) => c.t);
-        expect(busiestMinute(times), `seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
+        expect(busiestMinute(changes), `seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_MS_PER_MINUTE);
         let prev = pose(start);
         for (const { pose: p } of changes) {
           surfaces.add(p.surface);
@@ -369,7 +395,7 @@ describe("companion brain in the pointer's hand (C4a)", () => {
       // Held for an hour, its dangling stays within the budget.
       const { changes } = run(skin, playing, carried, 100, 60 * MINUTE + 100);
       expect(changes.every((c) => c.pose.animation === "held"), skin.id).toBe(true);
-      expect(busiestMinute(changes.map((c) => c.t)), skin.id).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
+      expect(busiestMinute(changes), skin.id).toBeLessThanOrEqual(BUDGET_MS_PER_MINUTE);
     }
   });
 
@@ -534,7 +560,7 @@ describe("companion brain with a shelf (C5a)", () => {
       for (const seed of [1, 2, 3]) {
         const start = createBrain(skin, shelfWorld, 0, seed);
         const { changes } = run(skin, shelfWorld, start, 0, 60 * MINUTE);
-        expect(busiestMinute(changes.map((c) => c.t)), `seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
+        expect(busiestMinute(changes), `seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_MS_PER_MINUTE);
         let prev = pose(start);
         for (const { pose: p } of changes) {
           surfaces.add(p.surface);
@@ -642,7 +668,7 @@ describe("companion brain round the corners (C3c)", () => {
       let instant = 0;
       for (const seed of [1, 2, 3]) {
         const { changes } = run(skin, around, createBrain(skin, around, 0, seed), 0, 60 * MINUTE);
-        expect(busiestMinute(changes.map((c) => c.t)), `seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
+        expect(busiestMinute(changes), `seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_MS_PER_MINUTE);
         for (let i = 1; i < changes.length; i++) {
           const [prev, p] = [changes[i - 1].pose, changes[i].pose];
           if (CORNER.includes(prev.animation)) {
@@ -812,7 +838,7 @@ describe("companion brain hearing the music (B2a)", () => {
         ] as const) {
           const start = createBrain(skin, w, 0, seed);
           const { changes } = run(skin, w, start, 0, 60 * MINUTE);
-          expect(busiestMinute(changes.map((c) => c.t)), `${k} seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
+          expect(busiestMinute(changes), `${k} seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_MS_PER_MINUTE);
           off[k] += 1 - (shares(pose(start), changes, 0, 60 * MINUTE).top ?? 0);
           if (k === "loud") for (const c of changes) surfaces.add(c.pose.surface);
         }
@@ -842,7 +868,7 @@ describe("companion brain hearing the music (B2a)", () => {
             strays.map((c) => `${c.pose.animation}@${c.pose.surface}`),
             `${skin.id} ${off} seed ${seed}: it stays on the ${floor}`,
           ).toEqual([]);
-          expect(busiestMinute(changes.map((c) => c.t))).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
+          expect(busiestMinute(changes)).toBeLessThanOrEqual(BUDGET_MS_PER_MINUTE);
         }
   });
 
@@ -999,7 +1025,7 @@ describe("companion brain hearing the music (B2a)", () => {
           all.push(...r.changes);
           if (levels[i].level === "quiet" && pose(b).surface === "shelf") home++;
         }
-        expect(busiestMinute(all.map((c) => c.t)), `${skin.id} seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
+        expect(busiestMinute(all), `${skin.id} seed ${seed}: busiest minute`).toBeLessThanOrEqual(BUDGET_MS_PER_MINUTE);
         let prev = pose(first);
         for (const { pose: p } of all) {
           expect(p.x, `${skin.id} seed ${seed}: on the ${p.surface}`).toBeGreaterThanOrEqual(0);

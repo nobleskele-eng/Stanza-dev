@@ -9,7 +9,13 @@ import type { Skin } from "../src/companion/skin";
 export const SKINS: Skin[] = readdirSync(new URL("../companions/", import.meta.url)).map((id) =>
   JSON.parse(readFileSync(new URL(`../companions/${id}/companion.json`, import.meta.url), "utf8")),
 );
-export const BUDGET_PER_MINUTE = 90;
+/**
+ * The brain's budget (brain.ts `COST_MS`, `BUDGET_MS_PER_MINUTE`), copied so this suite checks it independently: ms of
+ * CPU a commit costs by what it changed (the art redrawn in place, the box moved, or both), and the most any minute's
+ * commits may spend.
+ */
+export const COST_MS = { frame: 2.8, move: 6.9, both: 7.6 } as const;
+export const BUDGET_MS_PER_MINUTE = 600;
 export const EDGE = { left: 56, top: 56, width: 248 }; // the lab's mock card (CompanionLab.tsx)
 /** The lab's shelf (CompanionLab.tsx `SHELF_LINE`): from the card's left side, level with the mock badge's foot. */
 export const SHELF = { left: 56, top: 192, width: 112 };
@@ -44,20 +50,26 @@ export async function open(page: Page, section: Section = "live") {
   // the page (it can be, right after an edit: pausing in the past throws, DECISIONS.md C5a).
   await page.clock.pauseAt(Math.max(1000, (await page.evaluate(() => Date.now())) + 100));
   await settle(page);
-  // One record per mutation batch: React commits a pose change as one batch.
-  await page.evaluate((section) => {
-    const w = window as unknown as { petChanges: Record<string, number[]> };
-    w.petChanges = {};
-    for (const card of document.querySelectorAll(`[data-lab-${section}-skin]`)) {
-      const id = card.getAttribute(`data-lab-${section}-skin`)!;
-      w.petChanges[id] = [];
-      new MutationObserver(() => w.petChanges[id].push(performance.now())).observe(card.querySelector(".mp-companion")!, {
-        attributes: true,
-        childList: true,
-        subtree: true,
-      });
-    }
-  }, section);
+  // One record per mutation batch: React commits a pose change as one batch. Its cost is by what it changed: the pet's
+  // own box (its inline transform: a move), the art inside it (a redraw), or both.
+  await page.evaluate(
+    ([section, cost]) => {
+      const w = window as unknown as { petChanges: Record<string, { t: number; ms: number }[]> };
+      w.petChanges = {};
+      for (const card of document.querySelectorAll(`[data-lab-${section}-skin]`)) {
+        const id = card.getAttribute(`data-lab-${section}-skin`)!;
+        const pet = card.querySelector(".mp-companion")!;
+        w.petChanges[id] = [];
+        new MutationObserver((records) => {
+          const moved = records.some((r) => r.target === pet && r.attributeName === "style");
+          const redrawn = records.some((r) => r.target !== pet);
+          const ms = moved && redrawn ? cost.both : moved ? cost.move : redrawn ? cost.frame : 0;
+          w.petChanges[id].push({ t: performance.now(), ms });
+        }).observe(pet, { attributes: true, childList: true, subtree: true });
+      }
+    },
+    [section, COST_MS] as const,
+  );
 }
 
 /**
@@ -78,7 +90,8 @@ export async function run(page: Page, ms: number, step: number, each?: () => Pro
   }
 }
 
-export const changes = (page: Page) => page.evaluate(() => (window as unknown as { petChanges: Record<string, number[]> }).petChanges);
+export const changes = (page: Page) =>
+  page.evaluate(() => (window as unknown as { petChanges: Record<string, { t: number; ms: number }[]> }).petChanges);
 export const states = (page: Page, section: Section = "live") =>
   page.$$eval(`[data-lab-${section}] .mp-companion`, (els) => els.map((e) => e.getAttribute("data-pet-state")));
 /** A click as a DOM event: Playwright's own click waits for animation frames, which the paused clock holds. */
@@ -87,11 +100,21 @@ export async function control(page: Page, name: string) {
   await settle(page);
 }
 
-export function busiestMinute(times: number[]): number {
+/**
+ * The most CPU the commits spent in any window of a minute less one COUNT step, ms. A commit's time is when React made
+ * it, which on the fake clock is right after the brain's timer or only at the end of `run`'s step (`settle`): up to a
+ * step after the brain's own time. So commits less than a minute less a step apart were less than a minute apart in
+ * the brain. A full minute read 602 ms (2026-11-23, and again when diagnosed): its commits spanned 59.991 s. One step
+ * shorter, the same run read 596.4 ms (DECISIONS.md, 2026-11-28).
+ */
+export function busiestMinute(changes: readonly { t: number; ms: number }[]): number {
+  const window = 60_000 - COUNT;
   let most = 0;
-  for (let i = 0, j = 0; i < times.length; i++) {
-    while (times[i] - times[j] >= 60_000) j++;
-    most = Math.max(most, i - j + 1);
+  let sum = 0;
+  for (let i = 0, j = 0; i < changes.length; i++) {
+    sum += changes[i].ms;
+    while (changes[i].t - changes[j].t >= window) sum -= changes[j++].ms;
+    most = Math.max(most, sum);
   }
   return most;
 }

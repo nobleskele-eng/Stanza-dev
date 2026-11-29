@@ -16,11 +16,13 @@
 // changes its next choice, and how soon that comes, never the move it's in. With no level it lives as it did before.
 //
 // The change budget (C0 spike, docs/DECISIONS.md 2026-10-17): every visible change re-composites the whole
-// transparent window (P2b, 2026-11-19: ~2.3 ms of CPU for a frame swap, ~5.3 ms for a step, at any window size), so the
-// creature is still most of the time. Optional changes (blinks, sleepy "z"s, walks, climbs, and B2a's reactions to a
-// change of level) only start when the last minute's changes leave room for all of them; changes caused by the music
-// (falling asleep, waking, a track-change reaction) or by the pointer (a click, a pick-up, a fall) always happen.
-// Being carried moves it with the pointer, which isn't one of its own changes: the budget doesn't count those.
+// transparent window, so the creature is still most of the time. Since B2 (2026-11-23) the budget is milliseconds of
+// CPU, not a count: each change costs what its kind costs in the release exe (`COST_MS`: a frame swap, a move, or both
+// in one commit), and the last minute's may spend 1% of a core. Optional changes (blinks, sleepy "z"s, walks, climbs,
+// and B2a's reactions to a change of level) only start when the last minute's spending leaves room for all of them;
+// changes caused by the music (falling asleep, waking, a track-change reaction) or by the pointer (a click, a pick-up,
+// a fall) always happen. Being carried moves it with the pointer, which isn't one of its own changes: the budget
+// doesn't count those.
 import type { Loudness } from "../types/player";
 import type { Door } from "./measure";
 import type { Surface } from "./place";
@@ -131,8 +133,8 @@ export interface Brain {
   noticedAt: number | null;
   /** mulberry32 state (the generator unrolled into `random` below, so the brain stays plain data). */
   rng: number;
-  /** When the visible changes of the last minute happened, oldest first. */
-  changes: readonly number[];
+  /** The visible changes of the last minute, oldest first: when each happened, and what it cost (ms, `COST_MS`). */
+  changes: readonly (readonly [at: number, ms: number])[];
 }
 
 export interface Pose {
@@ -146,11 +148,18 @@ export interface Pose {
 }
 
 /**
- * Visible changes allowed in any rolling minute: 1.5 a second, ~1% of a core at C0's cost per change, 0.35–0.8% at
- * P2b's (frame swaps to steps). A budget in milliseconds would allow more where the changes are cheap (P2b); it waits
- * for a walk frame's cost to be measured (DECISIONS.md, B2a).
+ * What one visible change costs, in ms of CPU (stanza.exe and its WebView2, measured in the release exe with exact
+ * cycle counts): a frame swap (its art redrawn in place: a new frame, or a turn on a side), a move (its box moves, the
+ * art the same: a step of a fall), or both in one commit (a walk or climb frame, a turn on a floor, a corner, a step
+ * onto another surface). Measured together on 2026-11-23 (DECISIONS.md), with a page timer: the brain's and React's
+ * own work per change comes on top. P2b's earlier run (2026-11-19) read a frame swap ~2.3 ms and a step ~5.3 ms.
  */
-export const BUDGET_PER_MINUTE = 90;
+export const COST_MS = { frame: 2.8, move: 6.9, both: 7.6 } as const;
+/**
+ * The CPU its changes may spend in any rolling minute: 1% of a core (PLAN.md §4b), ~210 frame swaps or ~80 walk frames.
+ * It replaced a cap of 90 changes a minute that counted every change alike (B2, 2026-11-23): 90 walk frames are ~1.1%.
+ */
+export const BUDGET_MS_PER_MINUTE = 600;
 const MINUTE = 60_000;
 /** Sleep plays its loop this many times, then holds still for as long as the music is off. */
 export const SLEEP_LOOPS = 3;
@@ -163,6 +172,13 @@ const SIT_MS: Range = [10_000, 40_000];
 const WALK_PX: Range = [6, 40];
 /** Fewer walk (or climb) frames than this aren't worth starting. */
 const MIN_WALK_FRAMES = 4;
+/**
+ * A walk's start and its stop, beside its frames. Both may move it: the start may turn it, and the stop may be a corner
+ * it turns at the top's end (`arrive`, when the corner pose doesn't fit). So each is reserved at the dearer cost.
+ */
+const START_STOP_MS = 2 * COST_MS.both;
+/** A climb leg's stop: clinging again, or a corner or a door at the side's end, which moves it. */
+const CLIMB_STOP_MS = COST_MS.both;
 /** Climb leg distance, art px: a tall card's side takes several legs, so no single one blows the budget. */
 const CLIMB_PX: Range = [10, 40];
 /** Clinging still between climb legs. */
@@ -304,7 +320,23 @@ function random(state: number): [number, number] {
 }
 
 type Shown = "mode" | "frame" | "surface" | "x" | "facing" | "air";
-const poseKey = (b: Pick<Brain, Shown>) => `${b.mode}/${b.frame}/${b.surface}/${b.x}/${b.facing}/${b.air ? `${b.air.x},${b.air.y}` : ""}`;
+
+/**
+ * What showing `b` after `a` costs (ms, `COST_MS`), 0 when nothing visible changed. It moves when its box does: another
+ * surface, place or point in the air, another animation's anchor, or a turn (a mirrored anchor sits elsewhere in the
+ * grid). Its art is redrawn for another animation, frame or facing. On a side the art is the same whichever way it
+ * climbs (place.ts), so a turn there isn't shown.
+ */
+export function changeCost(skin: Skin, a: Pick<Brain, Shown>, b: Pick<Brain, Shown>): number {
+  const side = (s: Surface) => s === "left" || s === "right";
+  const turned = a.facing !== b.facing && !(side(a.surface) && a.surface === b.surface);
+  const anchor = (m: Mode) => animationOf(skin, m).anchor ?? skin.anchor;
+  const [p, q] = [anchor(a.mode), anchor(b.mode)];
+  const air = a.air === b.air || (!!a.air && !!b.air && a.air.x === b.air.x && a.air.y === b.air.y);
+  const moved = a.surface !== b.surface || a.x !== b.x || !air || p.x !== q.x || p.y !== q.y || turned;
+  const redrawn = a.mode !== b.mode || a.frame !== b.frame || turned;
+  return moved && redrawn ? COST_MS.both : moved ? COST_MS.move : redrawn ? COST_MS.frame : 0;
+}
 
 /** A surface's length in positions (art px). */
 function lengthOf(world: World, surface: Surface): number {
@@ -337,21 +369,31 @@ class Draft {
     return options[options.length - 1][0];
   }
   /** Changes in the minute before `now`. */
-  recent(now: number): number[] {
-    return this.b.changes.filter((t) => t > now - MINUTE);
+  recent(now: number): (readonly [number, number])[] {
+    return this.b.changes.filter(([t]) => t > now - MINUTE);
   }
-  /** The earliest time `n` more changes fit in the budget (`now` if they fit already). */
-  affordableAt(now: number, n: number): number {
+  /** What the changes in the minute before `now` cost, ms. */
+  spent(now: number): number {
+    return this.recent(now).reduce((sum, [, ms]) => sum + ms, 0);
+  }
+  /** The earliest time changes costing `ms` more fit in the budget (`now` if they fit already). */
+  affordableAt(now: number, ms: number): number {
     const recent = this.recent(now);
-    const over = recent.length + n - BUDGET_PER_MINUTE;
-    return over <= 0 ? now : recent[over - 1] + MINUTE;
+    let over = recent.reduce((sum, [, c]) => sum + c, 0) + ms - BUDGET_MS_PER_MINUTE;
+    if (over <= 0) return now;
+    for (const [t, c] of recent) {
+      over -= c;
+      if (over <= 0) return t + MINUTE;
+    }
+    return now + MINUTE;
   }
-  /** Sets the pose; records a change when anything visible differs. */
+  /** Sets the pose; records a change, and what it cost, when anything visible differs. */
   show(now: number, next: Partial<Pick<Brain, Shown>>) {
-    const before = poseKey(this.b);
+    const before = { ...this.b };
     Object.assign(this.b, next);
     this.b.frameAt = now;
-    if (poseKey(this.b) !== before) this.b.changes = [...this.recent(now), now];
+    const ms = changeCost(this.skin, before, this.b);
+    if (ms > 0) this.b.changes = [...this.recent(now), [now, ms]];
   }
   canSitAt(x: number): boolean {
     // Anywhere on a shelf: the layer trims it to where every floor pose fits (measureShelf).
@@ -506,9 +548,9 @@ class Draft {
       return this.turnDown(now);
     }
     const distance = Math.min(this.between(t.walk), Math.abs(end - this.b.x));
-    const { frames, moved } = this.framesFor("walk", distance, now, 2);
+    const { frames, moved } = this.framesFor("walk", distance, now, START_STOP_MS);
     if (moved === 0 || (frames < MIN_WALK_FRAMES && moved < distance)) {
-      this.b.until = Math.max(now + t.idle[0], this.affordableAt(now, MIN_WALK_FRAMES + 2));
+      this.b.until = Math.max(now + t.idle[0], this.affordableAt(now, MIN_WALK_FRAMES * COST_MS.both + START_STOP_MS));
       return this.show(now, { mode: "idle", frame: 0 });
     }
     this.b.target = this.b.x + facing * Math.min(moved, distance);
@@ -531,7 +573,7 @@ class Draft {
     // Perking up is the reaction's frames and the rest after it; sitting down is one change.
     const perks = to === "loud" && (mode === "idle" || mode === "walk" || mode === "sit");
     const sits = to === "quiet" && (mode === "idle" || mode === "walk") && this.canSitAt(this.b.x);
-    if (!(perks || sits) || this.affordableAt(now, perks ? this.skin.animations.react.frames.length + 1 : 1) > now) return;
+    if (!(perks || sits) || this.affordableAt(now, (perks ? this.skin.animations.react.frames.length + 1 : 1) * COST_MS.frame) > now) return;
     if (perks) {
       this.b.noticedAt = now;
       this.b.loops = 0;
@@ -545,17 +587,22 @@ class Draft {
     }
   }
   /**
-   * How many frames of `name` it takes to move up to `distance` art px within the budget, keeping `reserve` changes
-   * for the stop. Each frame is one change.
+   * How many frames of `name` it takes to move up to `distance` art px within the budget, keeping `reserveMs` for
+   * the start and the stop. A frame that moves it costs a walk frame (`COST_MS.both`), one that doesn't a frame swap
+   * (the bookworm's tail catching up).
    */
-  framesFor(name: "walk" | "climb", distance: number, now: number, reserve: number): { frames: number; moved: number } {
+  framesFor(name: "walk" | "climb", distance: number, now: number, reserveMs: number): { frames: number; moved: number } {
     const anim = this.skin.animations[name];
-    const most = BUDGET_PER_MINUTE - this.recent(now).length - reserve;
+    let left = BUDGET_MS_PER_MINUTE - this.spent(now) - reserveMs;
     let frames = 0;
     let moved = 0;
-    while (moved < distance && frames < most) {
+    while (moved < distance) {
+      const step = stepPx(name, anim, (frames + 1) % anim.frames.length);
+      const ms = step > 0 ? COST_MS.both : COST_MS.frame;
+      if (ms > left) break;
+      left -= ms;
       frames++;
-      moved += stepPx(name, anim, frames % anim.frames.length);
+      moved += step;
     }
     return { frames, moved };
   }
@@ -570,8 +617,8 @@ class Draft {
     const turns = (f: 1 | -1) => (this.b.surface === "shelf" ? this.doorAhead(f) : !!this.world.around);
     if (room(facing) < wanted && !(turns(facing) && room(facing) > 0)) facing = facing > 0 ? -1 : 1;
     const distance = Math.min(wanted, room(facing));
-    // Each walk frame is one change; the start and the stop are two more.
-    const { frames, moved } = this.framesFor("walk", distance, now, 2);
+    // Each walk frame is a change; the start and the stop are two more.
+    const { frames, moved } = this.framesFor("walk", distance, now, START_STOP_MS);
     if (frames < MIN_WALK_FRAMES || moved === 0) return null;
     return { target: this.b.x + facing * Math.min(moved, distance), facing };
   }
@@ -582,7 +629,7 @@ class Draft {
    */
   turn(now: number, pose: "over" | "under", side: Surface, x: number, to: Turn) {
     const anim = this.skin.animations[pose];
-    if (!anim || this.affordableAt(now, anim.frames.length + 1) > now) return this.arrive(now, to);
+    if (!anim || this.affordableAt(now, (anim.frames.length + 1) * COST_MS.both) > now) return this.arrive(now, to);
     this.b.after = to;
     this.b.holding = false;
     this.b.loops = 0;
@@ -609,7 +656,7 @@ class Draft {
   climbLeg(now: number) {
     if (this.aim()) {
       // Stepping in is a change, and a hold's end reserved none: it waits for room, as a leg does.
-      const room = this.affordableAt(now, 1);
+      const room = this.affordableAt(now, COST_MS.both);
       if (room > now) this.b.until = room;
       else this.stepIn(now);
       return;
@@ -621,9 +668,9 @@ class Draft {
     const toDoor = door !== null && (this.b.facing > 0 ? door > this.b.x : door < this.b.x) ? Math.abs(door - this.b.x) : Infinity;
     const distance = Math.min(this.between(CLIMB_PX), room, toDoor);
     // Each frame is a change, and stopping to cling (frame 0 again) is one more.
-    const { frames, moved } = this.framesFor("climb", distance, now, 1);
+    const { frames, moved } = this.framesFor("climb", distance, now, CLIMB_STOP_MS);
     if (moved === 0 || (frames < MIN_WALK_FRAMES && moved < distance)) {
-      this.b.until = this.onItsWay() ? Math.max(now + this.temper().hold[0], this.affordableAt(now, MIN_WALK_FRAMES + 1)) : now + RETRY_MS;
+      this.b.until = this.onItsWay() ? Math.max(now + this.temper().hold[0], this.affordableAt(now, MIN_WALK_FRAMES * COST_MS.both + CLIMB_STOP_MS)) : now + RETRY_MS;
       return;
     }
     this.b.holding = false;
@@ -777,7 +824,7 @@ function nextDue(b: Brain, skin: Skin, world: World): { at: number; kind: DueKin
     if (moving && b.x === b.target) candidates.push([frameEnd, "arrive"]);
     // Ending an idle, a sit or a hang is a change too, so it waits for room in the budget like a blink does.
     if ((b.mode === "idle" || b.mode === "sit" || b.mode === "hang") && music)
-      candidates.push([Math.max(b.until, d.affordableAt(b.frameAt, 1)), "until"]);
+      candidates.push([Math.max(b.until, d.affordableAt(b.frameAt, COST_MS.both)), "until"]);
     // A clinging climber plans its next leg, budget and all, when the hold is over.
     // A hang that doesn't loop holds its last frame until it lets go.
     const hangHeld = b.mode === "hang" && !anim.loop && b.frame === anim.frames.length - 1;
@@ -785,7 +832,7 @@ function nextDue(b: Brain, skin: Skin, world: World): { at: number; kind: DueKin
     else if (!hangHeld && (moving || anim.frames.length > 1 || !anim.loop)) {
       // Starting another loop of a resting animation is optional: only when the budget covers the whole loop.
       const optional = anim.loop && !moving && b.frame === 0;
-      candidates.push([optional ? Math.max(frameEnd, d.affordableAt(b.frameAt, anim.frames.length)) : frameEnd, "frame"]);
+      candidates.push([optional ? Math.max(frameEnd, d.affordableAt(b.frameAt, anim.frames.length * COST_MS.frame)) : frameEnd, "frame"]);
     }
   }
   let best: { at: number; kind: DueKind } | null = null;

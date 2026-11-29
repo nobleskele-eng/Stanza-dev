@@ -5780,3 +5780,104 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
   lines behind a label. The click's sound wasn't heard here.
 - **Not run:** no code changed, so no suite.
 - **Next:** your picks. Then, as the sheet says: the budget in milliseconds before B, C or D; your references before D.
+- **Your pick (2026-11-23): my suggestion,** "Your suggestion", to "Which options and answers do you want from the dance
+  sheet?":
+  - **A**, it keeps time, **with B's nod**.
+  - **1c:** with loud music and a beat it takes turns, dancing a few bars where it is, then walking or climbing in time.
+  - **2a:** you line it up once for each output device (PLAN.md §10 #19, answered). That step's words are yours to write
+    (COPY.md), like every other string.
+  - **3a:** when the beat gives way to its half-beats, it keeps its tempo, on every other half-beat.
+  - **The order to build it in:** the budget in milliseconds first (a walk frame measured in the exe, then the brain
+    counts milliseconds), then the dance in the lab, then the player with the line-up step and your ears.
+
+## 2026-11-28 — The budget in milliseconds (B2, before the dance): a walk frame measured, the brain counts milliseconds
+
+- **Why this, now:** your pick on the dance's sheet (above) put it first. B's nod is two changes a beat, over a cap
+  of 90 changes a minute at any of your tempos. Built on 2026-11-23; you stopped that session during its e2e run,
+  with three failures not yet looked into. Your "continue" on 2026-11-28 finished it.
+- **A walk frame, measured in the release exe (2026-11-23).** P2b's script got a `--walk` mode, on the spike branch
+  (`spike/p2b-change-cost`, 6aeb6ec; never merged). It drives the compact stand-in card (344 × 224, P2b's C) four
+  changes a second from a page timer, four 15 s windows each of still, a frame swap, a step and a walk frame, in
+  round-robin order. A walk frame is the other frame's paths and a stride of 2 art px, set in one task so one commit
+  carries both. CPU is exact cycle counts over `stanza.exe` and its WebView2 processes, each changing window against
+  the nearest still one, as in P2b. 18 windows, 16 counted: two had window drags in them (yours), and were run again.
+
+  | A change | ms of CPU (median of 4, range) | P2b, the same size and rate (2026-11-19) |
+  |---|---|---|
+  | A frame swap | 2.84 (2.52–3.23) | 2.37 |
+  | A step, a move | 6.87 (6.61–8.55) | 5.42 |
+  | A walk frame, both | 7.59 (7.22–8.15) | not measured |
+
+  - **A walk frame costs a step and ~0.7 ms more,** not a step and a frame swap (9.7): over a step, +0.24 ms in the
+    GPU process and +0.35 in the renderer. One commit is one re-composite.
+  - **Everything was dearer than in P2b's run:** a frame swap by 20%, a step by 27%, the still windows too (47–56 ms
+    per 10 s; P2b's median 41). The same PC on another day, so the brain uses these numbers.
+  - The frame swap was checked to show: the art changed, and came back.
+  - **Your things:** Stanza and Spotify were closed. Your storage was backed up as files and put back identical (6 of
+    6). You moved the window during the run (x 1403 to 2219), so `.window-state.json` stays as you left it.
+- **What the brain does now** (`src/companion/brain.ts`):
+  - **Each change costs what its kind costs** (`COST_MS`): a frame swap 2.8 ms, a move 6.9, both 7.6. `changeCost`
+    says which: it moves when its box does (another surface, place or point in the air, another animation's anchor,
+    or a turn, since a mirrored anchor sits elsewhere in the grid), and its art is redrawn for another animation,
+    frame or facing. A turn on a side isn't shown (the art is the same either way), so it costs nothing.
+  - **Any rolling minute's changes may cost 600 ms** (`BUDGET_MS_PER_MINUTE`, 1% of a core), not 90 changes
+    (`BUDGET_PER_MINUTE`, gone). That's ~210 frame swaps or ~80 walk frames. 90 walk frames were ~1.1% of a core:
+    the old cap was over budget for walking and well under it for blinks.
+  - **What waited for room in the minute now waits for milliseconds:** a walk's or a climb leg's frames at a walk
+    frame each (one that doesn't move, as the bookworm's tail catching up, at a frame swap), a resting loop at its
+    frame swaps, a reaction at its frames, a corner pose at walk frames.
+  - **A walk keeps room for its start and its stop, a climb leg for its stop, each at a walk frame's cost.** With a
+    frame swap kept for the stop, six unit tests went over by a hair (601.2–604.4 ms): a walk can stop at a corner
+    (`arrive`, when the corner pose doesn't fit), which moves it.
+- **Simulated (2026-11-23):** the old brain and the new, 10 hours each for the three species, on the hearing tests'
+  card with a shelf.
+
+  | | Changes a minute | Of them moves | CPU | Off the top |
+  |---|---|---|---|---|
+  | No level, the old cap | 50.9 | 17.4 | 226 ms a minute, 0.38% of a core | 44% |
+  | No level, milliseconds | 50.7 | 16.8 | 223, 0.37% | 36% |
+  | Loud, the old cap | 75.7 | 44.2 | 424, 0.71% | 37% |
+  | Loud, milliseconds | 80.6 | 48.6 | 459, 0.77% | 43% |
+  | Medium, either | 39.0 | 3.6 | 126, 0.21% | 0% |
+
+  - **Loud, it moves ~10% more.** With no level it changes as often as before.
+  - **With no budget at all,** both brains spend 37.4% of the time off the top with no level. Milliseconds come
+    nearer that (36%) than the old cap did (44%): waiting on a side for room between climb legs kept it off the top.
+  - **The quiet trip to the shelf** after 10 minutes of loud music, 36 trips: median 41 s (46 under the old cap),
+    longest 119 s (95). The longest is one trip; not looked into.
+- **The three e2e failures of 2026-11-23:**
+  1. **The loud lab test's busiest minute read 602 ms** (the cassette) against 600. The brain wasn't over: the
+     test's clock was. A diagnosis run on 2026-11-28 gave 602.0 again, the window spanning 59.991 s of commits, 9 ms
+     short of a minute.
+     - On Playwright's fake clock, React makes a commit right after the brain's timer only part of the time (96 of
+       that run's 205 for the cassette). Otherwise it makes it when the test's `settle` lets it, at the end of the
+       150 ms step. So a commit's time can be up to a step after the brain's, and a minute of commits can hold one
+       change more than any minute of the brain's.
+     - **Fixed in the test** (`e2e/lab.ts`, `busiestMinute`): its window is a minute less one step. Commits that
+       close together were less than a minute apart in the brain. The same run reads 596.4 ms that way.
+     - The old count had the same flaw (it could have read 91); it never showed. The budget in milliseconds fills the
+       minute closer to its edge.
+  2. **WebKit, "frames advance from JS timers":** the lab's walk didn't change within 2 s (on the real clock).
+  3. **WebKit, "real-size sprites are crisp" at 100%:** its 90 s ran out during a screenshot.
+  - Neither of those runs the brain, and that session was running hour-long simulations beside the suite. Alone, all
+    17 of the lab's WebKit tests pass (5.0 min, 2026-11-28). The second is the test M3 L4a gave 90 s for a full
+    run's load (2026-11-08).
+- **Tests:** two new in `brain.test.ts`: each change is counted at its kind's cost (a blink, a walk frame, a turn on
+  the top and on a side, a carried step); and a skin that blinks every 100 ms fits over 150 changes into its busiest
+  minute, where the old cap allowed 90. Every budget check in the unit and e2e suites sums milliseconds now; the e2e
+  copies the costs (`e2e/lab.ts`) to check the brain independently, from the DOM: a commit that moves the pet's box
+  is a move, one that changes the art inside it a frame swap.
+- **Docs:** COMPANION.md's cost section (no change to the skin format, so no `format` bump); PLAN.md §4b, §4d, P4
+  and the risk table.
+- **Checks run (Windows, 2026-11-28):**
+  - Vitest: 526 passed (20 files), `brain.test.ts` 63 of them. `tsc --noEmit`: clean.
+  - Playwright: the brain and hearing specs in Chromium, 12 passed; the lab spec alone in WebKit, 17 passed. Then the
+    full suite with nothing else running, Chromium and WebKit: **347 passed, 15 skipped**, as before (6.4 min).
+  - `npm run tauri build -- --no-bundle`, with its `tsc`, `vite build` and fixtures check: OK. It built
+    `src-tauri/target/release/stanza.exe` (4,566,528 bytes); its bundle has the new costs. Your Stanza wasn't running.
+  - No Rust changed, so `cargo test` wasn't run.
+- **Not run:** the pet with the new budget in the real exe, with your music (its CPU there is B2b's open gate), and
+  your eyes on it.
+- **Next:** the dance in the lab: A, keeping time, with B's nod; taking turns with its walks and climbs (1c); keeping
+  its tempo at the half-beats (3a). Then the player, with the line-up step (its words from you, COPY.md) and your
+  ears.

@@ -241,22 +241,29 @@ Changing what it wears keeps its brain (it carries on where it was); a new speci
 
 ## Cost: keep animations slow
 
-In Stanza's transparent window, every visible change re-composites the whole window, which costs about 3–6 ms of CPU.
-The budget is about two changes a second on average (C0 spike, docs/DECISIONS.md 2026-10-17). So:
+In Stanza's transparent window, every visible change re-composites the whole window. What it costs depends on its
+kind, not on the window's size (P2b; measured again with a walk frame on 2026-11-23, docs/DECISIONS.md): a frame swap
+(the art redrawn in place) ~2.8 ms of CPU, a move (the box moves) ~6.9 ms, and a walk frame (both in one commit)
+~7.6 ms. The budget is 1% of a core, about 600 ms a minute (C0 spike, docs/DECISIONS.md 2026-10-17). So:
 
 - Prefer long holds: `idle`, `sit` and `sleep` should change rarely. The dummy holds 2.8–3.2 s between blinks.
 - `sleep` is shown whenever music is paused or nothing is playing, which can last hours. The dummy changes its frame
   every 4 s.
 - Keep fast frame rates to short, one-off animations (`wake`, `land`).
-- The brain enforces a hard cap: at most `BUDGET_PER_MINUTE` (90) visible changes in any rolling minute.
+- The brain enforces it in milliseconds: the visible changes of any rolling minute may cost at most
+  `BUDGET_MS_PER_MINUTE` (600), each counted at what its kind costs (`COST_MS` in `brain.ts`). That's ~210 frame swaps
+  or ~80 walk frames a minute. It replaced a cap of 90 changes a minute that counted every change alike (B2,
+  2026-11-23).
   - Optional changes (another blink loop, another sleepy loop, a walk) only start when the last minute leaves room
-    for all of their frames.
+    for all of their frames, at their cost. A walk also keeps room for its start and its stop, and a climb leg for
+    its stop, at a walk frame's cost each: the start may turn it, and the stop may be a corner.
   - Changes caused by the music always happen: falling asleep, waking, reacting to a track change. So do changes
     caused by the pointer (C4a): a click's reaction, a pick-up, a fall, a landing.
   - Being carried moves the creature with the pointer. Those moves aren't the creature's own changes, and the budget
     doesn't count them: dragging it costs what dragging any element costs, for as long as you drag.
-- Typical rate while music plays is 48–58 changes a minute (simulated, an hour per skin). While paused it's zero
-  once `sleep` has played 3 loops.
+- Typical while music plays, on a card with a shelf (simulated, 10 hours per species, 2026-11-23): ~51 changes a
+  minute and ~0.37% of a core with no level heard; loud, ~81 changes and ~0.77%. While paused it's zero once `sleep`
+  has played 3 loops.
 
 ## How it renders
 

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
-  BUDGET_PER_MINUTE,
+  BUDGET_MS_PER_MINUTE,
   COARSE,
   COUNT,
   QUIET,
@@ -45,7 +45,7 @@ test("loud: within the change budget, and they roam the whole outline, touching 
   await run(page, 150_000, COUNT);
   for (const [id, times] of Object.entries(await changes(page))) {
     expect(times.length, `${id}: alive`).toBeGreaterThan(20);
-    expect(busiestMinute(times), `${id}: busiest minute`).toBeLessThanOrEqual(BUDGET_PER_MINUTE);
+    expect(busiestMinute(times), `${id}: busiest minute`).toBeLessThanOrEqual(BUDGET_MS_PER_MINUTE);
   }
   const off = new Map(SKINS.map((s) => [s.id, new Set<string>()]));
   await checkEvery2s(page, 15 * 60_000, async () => {
