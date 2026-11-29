@@ -5952,3 +5952,34 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
 - **Next:** the dance in the lab: A, keeping time, with B's nod; taking turns with its walks and climbs (1c); keeping
   its tempo at the half-beats (3a). Then the player, with the line-up step (its words from you, COPY.md) and your
   ears.
+
+## 2026-11-28 — The two 2026-11-26 cloud branches reach main (merges; docs and `motion/`)
+
+- **What was found:** today's fetch showed two branches on GitHub from cloud sessions on 2026-11-26, both started
+  from `0dd98f5` (main as pushed on 2026-11-21), so neither saw the 11-22 to 11-28 work:
+  - `claude/amazing-albattani-uhi9kr` (397d73a): the home's groundwork, research and five concepts (its entry above).
+  - `claude/beautiful-faraday-u6zzuo` (c3c34db): a motion-graphics pipeline test, `motion/` (its entry above).
+- **Your call:** "Yes, merge both", to "Merge the two cloud branches from 11-26 (home research, motion test) into
+  main?"
+- **The merges** (0b64c5b, 64feb75): one conflict each, here. Every side only appended, so their 2026-11-26
+  entries go in date order, between 2026-11-23's and 2026-11-28's. Against main they add exactly the branches'
+  files (16, 5,934 lines, none removed): `docs/design/h0/` (research, ideas, two screenshots), `motion/` (its own
+  package), `motion/out` in `.gitignore`, and the two entries.
+- **Checked against what main did since:**
+  - **The concepts' cost tables use P2b's costs** (a move 5.4 ms). Since the 2026-11-23 measurement a move is 6.9 and
+    a walk frame 7.6, so moves cost ~28% more than those tables say. The H0 sheet should cost them again.
+  - **Its principle P-b** (a home change on the player's 1 s tick may be nearly free) is marked a hypothesis, since
+    P2b never measured two changes in one commit. The walk frame is the first such number: a frame swap in a move's
+    commit added ~0.7 ms, not 2.8. That's one element; the home's parts changing with the tick are still unmeasured.
+  - **The dance:** Box Seat (F4) makes the pet a listener that nods on the beat. Your dance pick (A with B's nod,
+    2026-11-23) has the nod too. Nothing to change until the sheet.
+  - `motion/` imports the pet's code (`Sprite.tsx`, `skin.ts`, `registry.ts`, `accessory.ts`), none of which changed
+    since `0dd98f5`; only `brain.ts`, which it doesn't use. Not run here: its own `npm install` and render, checked
+    only in the cloud's Linux container (Windows untested, its entry says).
+- **PLAN.md:** §4c's design round and §10 #11 point at the groundwork and what's open (your pick of three, the avoid
+  list), and the header's "Next" says so.
+- **Checks run:** the merges change no file of the app (`src/`, `e2e/`, `src-tauri/`, `companions/`, the configs,
+  `package.json`). `tsc --noEmit`: clean. Vitest: 526 passed. `npm run build` with its fixtures check: OK. No conflict
+  markers left. Playwright wasn't rerun: no app file changed since today's full run (347 passed, 15 skipped).
+- **Next, your pick:** the dance in the lab (B2's next slice); or the home's sheet, once you've picked three of the
+  five and said what to avoid; or a motion graphic, once you've sent 2–3 links.
