@@ -5983,3 +5983,99 @@ merged): `scripts/spikes/p2a-results/music-*.csv.gz` and their `.analysis.json`,
   markers left. Playwright wasn't rerun: no app file changed since today's full run (347 passed, 15 skipped).
 - **Next, your pick:** the dance in the lab (B2's next slice); or the home's sheet, once you've picked three of the
   five and said what to avoid; or a motion graphic, once you've sent 2–3 links.
+
+## 2026-11-28 — The dance, in the lab (B2: A with B's nod, taking turns, keeping the tempo at the half-beats)
+
+- **Why this, now:** your "continue working" after the merges, and the order on the dance's sheet: the budget in
+  milliseconds (done today), then the dance in the lab, then the player with the line-up step.
+- **The nod** (`nod`, an optional animation, still format 2 as the corner poses and accessories were): each species'
+  standing frame with one repeated row taken out and a blank row on top, so the body dips a pixel above the knees and
+  the feet stay put. The same rows as the sheet: pilcrow 11, bookworm 10, cassette 12. Made by `nodded`
+  (`scripts/companions/pixels.mjs`), nothing drawn; regenerated, the three files gained only their nod. Frame 0 is down,
+  frame 1 up (its standing frame); the validator wants exactly two. The test dummy has none.
+- **What the brain does with a beat** (`World.beat`: a tempo, and one beat's time on its clock):
+  - **A, it keeps time:** a walk's or a climb's frames land on the half-beats (on the beats above 120 BPM: about its
+    usual pace); a resting frame of half a beat or more ends on a beat, so a blink starts on one; a hang's sway comes
+    every second beat; and its rests (a stand, a sit, a hang, a hold on a side) end on a half-beat, so whatever comes
+    next starts in time. A blink's own frame, the reactions, the corner poses and the falls keep their length.
+  - **B's nod:** where it would stand still on a floor, it nods: down on a beat, up on the half-beat after. On every
+    beat up to 115 BPM (the sheet's rule) and on every other one above. A dance is planned like a walk: it starts only
+    when the last minute leaves room for its first change and every nod (two frame swaps each); on every other beat
+    when every beat doesn't fit, and not at all when that doesn't either.
+  - **1c, taking turns:** a dance lasts the stand it replaces (each level's own length), stretched to whole bars of 4
+    beats from its first nod: the brain's count, since it can't tell where the music's bars start. Then it moves on, a
+    walk, a sit, or round a corner at the top's end, and dances at its next stand. It dances again at once only where
+    it can neither walk nor sit.
+  - **3a:** a beat within 3% of twice its tempo, its half-beats, is followed at its own tempo, on the half-beats
+    nearest its own beats (`follow`). A beat first heard faster than 150 BPM is half-beats too: danced at half (Rust
+    reports the beats at 70–140).
+  - **When the beat goes** it stands up at once (a change caused by the music, which always happens) and lives as
+    before; when the music stops it stands up and then dozes off as before. A beat that comes while it stands makes the
+    stand a dance at once. A click, a new track or a rise into loud interrupts a dance as it would a stand. Under
+    reduced motion a beat changes nothing.
+- **My calls, for your review** (the sheet didn't settle them):
+  1. **Quiet music doesn't dance:** quiet, it's on its way to its shelf or sitting there (B2a), and it nods standing
+     only. Quiet with a beat was 4% of your 12 minutes.
+  2. **Medium dances through its long stands,** ~45% of the time. Medium was your "calmer" level, and its stands last
+     12–30 s, so a calmer pet dances longer when it stops. Easy to change if it reads as too much.
+  3. **It doesn't nod sitting:** the sheet's B is "standing on a floor".
+  4. **No new budget rule:** the dance halves before it breaks the budget, as the plan says, but more often than the
+     sheet thought. With today's costs a nod on every beat is 2 × 2.8 ms, so nodding a whole minute at 110 BPM would
+     be 616 ms, over the 600. Loud at 110 BPM, a third of its dances are on every other beat.
+- **A change is what it draws** (`changeCost`): another pose or frame with the same art costs nothing, since React
+  leaves the sprite's paths as they are. The nod's up from standing needed it. It also frees the end of a reaction, a
+  landing and a waking, whose last frame is the standing one. With no beat that changes
+  almost nothing: simulated 10 hours per species against the brain committed this morning, the same with no level
+  and at medium, and loud 79.6 changes a minute against 79.8 (456 ms against 457).
+- **The lab:** the hearing cards (`?lab=companion&hearing`) have beat buttons, with lab-only labels like their level
+  buttons: "no beat", "97 BPM", "110 BPM", "140 BPM" (your tracks' tempos on the sheet), each starting the beat as you
+  press it, and "half-beats", which doubles it in phase. Off by default, so every earlier test of those cards runs as
+  before.
+- **Simulated by the hour** (4 seeds × the three species, on the hearing tests' card with a shelf; nods counted as
+  downs):
+
+  | Level, tempo | Nodding | Walking, climbing | Sitting | Nods a minute (dances on every other beat) | CPU |
+  |---|---|---|---|---|---|
+  | Loud, 97 | 32% | 14%, 23% | 17% | 24 (31%) | 485 ms a minute, 0.81% of a core |
+  | Loud, 110 | 31% | 13%, 22% | 17% | 26 (35%) | 501, 0.84% |
+  | Loud, 140 | 29% | 22%, 22% | 14% | 19 (all: above 115 BPM) | 471, 0.79% |
+  | Medium, 97 / 110 / 140 | 46 / 45 / 46% | 1–2%, 0% | ~50% | 42 / 44 / 32 | 296 / 310 / 241 |
+  | Quiet, any | 0% | 0–1%, 1% | 98% | 0 | ~60 |
+  | No level, 97 / 110 / 140 | 43 / 39 / 42% | 5–9%, 6–8% | ~38% | 37 / 37 / 29 | 361 / 371 / 318 |
+
+  Every step of every walk and climb landed on its grid (none off, of ~33,000 loud). The busiest minute, at every
+  level and tempo: 600 ms at most.
+- **Found while building it:**
+  1. **My first dance plan left out its own first change** (the stop of a walk, or a corner's end, shown as the dance
+     starts): an hour simulated reached 606 ms in a minute. The plan now counts it.
+  2. **A float hair let in one nod more than planned.** The next nod is worked out on the beat's grid, the dance's end
+     from its first nod, and once the 49th nod of a 48-nod dance fell a hair before the end (602.8 ms in a minute).
+     Nods and the end are beats apart, so a nod now has to come half a beat before the end.
+  3. **A dance straight after another can't be seen in the poses** (its standing frame to its standing frame), so the
+     tests tell dances apart by the brain's plan.
+  4. **The tests' running sum drifted** to 600.0000000000006 ms over an hour of decimal costs, where the brain, summing
+     each minute afresh, spent 600. Both suites round it to the nanosecond.
+- **Tests:** 11 new in `brain.test.ts`: the nods' art, `follow`, no beat as before, keeping time, the nod on the beat,
+  taking turns in whole bars, the budget at every level and tempo for every skin, the test dummy, 3a, the beat going
+  and the music stopping, and a beat during a stand or under reduced motion. `e2e/companion-dance.spec.ts`, new, from
+  the DOM: the species nod and the dummy doesn't, within the budget and on the card, with no CSS animation; every nod
+  and step on a half-beat through React (10 ms clock steps); at the half-beats, every nod still on its own
+  half-beats; no beat, no more nods; reduced motion, nothing. The lab's scene test counts the corner poses
+  (`CORNER_ANIMATIONS`): the nod isn't one of the scene's poses (the top has no free spot; the live cards show it).
+  `measureShelf` and its tests keep the nod clear of the parts too (`floorAnimationsOf`).
+- **Docs:** COMPANION.md (the nod, the lab's beat buttons, the dance in the budget), PLAN.md §4d and P4. HOME.md's
+  `data-pet-state` gains `nod` with the player slice: the player passes no beat yet, so it never nods there.
+- **Checks run (Windows):**
+  - Vitest: 537 passed (20 files), `brain.test.ts` 74 of them. `tsc --noEmit`: clean.
+  - Playwright: the dance spec alone, 7 passed, 3 skipped (its time-lapses run in Chromium only, as the other lab
+    specs'); then the full suite, Chromium and WebKit: **354 passed, 18 skipped** (347 and 15 before; 7.3 min).
+  - The lab in the browser pane, on the real clock at 110 BPM: over 25 s the bookworm and the cassette nodded and
+    walked, the pilcrow was out climbing, the test dummy stood and sat; no console errors, no CSS animation.
+  - `npm run tauri build -- --no-bundle` with its `tsc`, `vite build` and fixtures check: OK.
+    `src-tauri/target/release/stanza.exe` is 4,568,064 bytes (1.5 kB more: the nods and the dance's code). Your
+    Stanza wasn't running.
+  - No Rust changed, so `cargo test` wasn't run.
+- **Not run:** the player (it passes no beat yet), the real exe, and your eyes on the lab.
+- **Next:** the player: the beat from Rust (`spotify:pulse`) to the pet, and the line-up step (2a), whose words are
+  yours to write (COPY.md); then your ears, on speakers or wired, or the line-up itself on Bluetooth. Before that, the
+  lab is ready for your review: `npm run dev`, then `http://localhost:1420/?lab=companion&hearing`, and press a tempo.

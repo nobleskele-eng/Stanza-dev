@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { measureOutline, measureShelf, shelfLine, type Box } from "./measure";
-import { FLOOR_ANIMATIONS, placeOnEdge, sitDepth } from "./place";
+import { FLOOR_ANIMATIONS, floorAnimationsOf, placeOnEdge, sitDepth } from "./place";
 import { outfitName, outfits } from "./accessory";
 import { SKINS } from "./registry";
 import { animationOf } from "./skin";
@@ -51,7 +51,7 @@ describe.each(WORN)("measureShelf · %s", (_id, skin) => {
   const drawnOn = (shelf: { left: number; top: number; width: number }) => {
     const out: Box[] = [];
     for (let s = 0; s < Math.floor(shelf.width / px); s++)
-      for (const animation of FLOOR_ANIMATIONS)
+      for (const animation of floorAnimationsOf(skin))
         for (const facing of [1, -1] as const) {
           const at = placeOnEdge(skin, animation, s, facing, px, shelf);
           for (const f of animationOf(skin, animation).frames)
@@ -130,7 +130,7 @@ describe("measureShelf and the corner pose at a door (C3c)", () => {
         pixels(
           skin,
           Array.from({ length: line.width / px }, (_, s) =>
-            FLOOR_ANIMATIONS.flatMap((animation) =>
+            floorAnimationsOf(skin).flatMap((animation) =>
               ([1, -1] as const).map((facing) => ({ animation, ...placeOnEdge(skin, animation, s, facing, px, line), mirrored: facing < 0 })),
             ),
           ).flat(),

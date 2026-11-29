@@ -114,6 +114,19 @@ export const rotPosedCCW = (p) => posed(rotCCW(p.f), rotMountCCW(p.head), rotMou
 export const flipPosedY = (p) => posed(flipY(p.f), flipMountY(p.head), flipMountY(p.neck));
 /** Draws more layers over a posed frame (a heart, a "z"), keeping its mounts. */
 export const over = (p, ...layers) => posed(layers.reduce((f, [s, x, y]) => place(f, s, x, y), p.f), p.head, p.neck);
+/**
+ * The nod's down frame (B2, the dance; the owner's pick from its sheet, 2026-11-23): a standing frame one pixel lower
+ * above the knees, its feet where they were. Row `knee`, a repeated row of the legs or body, comes out, and a blank
+ * row goes on top; the mounts above it move down with the body. Made, not drawn, as on the sheet.
+ */
+export function nodded(p, knee) {
+  const f = p.f;
+  if (!/^\.+$/.test(f[0])) throw new Error("the nod needs a blank top row to move the body down into");
+  if (f[knee] !== f[knee - 1] && f[knee] !== f[knee + 1]) throw new Error(`row ${knee} isn't a repeated row: taking it out would cut the art`);
+  const down = (m) => m && (m.y < knee ? { ...m, y: m.y + 1 } : m);
+  return posed([".".repeat(f[0].length), ...f.slice(0, knee), ...f.slice(knee + 1)], down(p.head), down(p.neck));
+}
+
 /** An animation from posed frames: its `frames`, and its `rig` for both mounts. */
 export const animated = (opts, frames) => ({
   ...opts,

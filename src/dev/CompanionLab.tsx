@@ -7,7 +7,7 @@
 // top-edge live cards, `?around` only the ones that travel the outline, `?shelf` only the ones with a shelf.
 // `?wardrobe` shows the wardrobe instead (D2b): each species in each accessory it can wear. `?wear=<id>` dresses every
 // creature on the page that has accessory <id>, the live cards too. `?hearing` shows only the cards where the creatures
-// hear the music (B2a): the shelf card, with the music's level set by hand.
+// hear the music (B2a): the shelf card, with the music's level set by hand, and a steady beat to dance to (B2).
 import { useState, type CSSProperties, type ReactNode } from "react";
 import type { Loudness } from "../types/player";
 import { dress } from "../companion/accessory";
@@ -176,6 +176,18 @@ const LEVELS: readonly [label: string, level: Loudness | null][] = [
 ];
 
 /**
+ * A steady beat on the hearing cards (B2, the dance), as Rust reports one: your tracks' tempos on the dance's sheet
+ * (97, 110 and 140 BPM), from the moment you press one, or none. "half-beats" stands in for a beat giving way to its
+ * half-beats (twice the tempo, in phase), which the pet keeps its tempo through (3a). Lab-only labels.
+ */
+const TEMPOS: readonly [label: string, bpm: number | null][] = [
+  ["no beat", null],
+  ["97 BPM", 97],
+  ["110 BPM", 110],
+  ["140 BPM", 140],
+];
+
+/**
  * Each creature living on a mock card, run by its brain (M2 C2): on the top edge, `around` the whole card (C3a:
  * corners, climbing the sides, hanging under the bottom), or around a taller card with a `shelf` (C5a: stepping onto it
  * from the left side). The controls stand in for the music. Each creature takes the pointer (C4a): click it, or pick it
@@ -184,7 +196,8 @@ const LEVELS: readonly [label: string, level: Loudness | null][] = [
  *
  * The `hearing` cards (B2a) are the shelf cards with the music's level too, loud at first: loud, they roam the
  * outline; medium, they keep to the floor they're on; quiet, they head for the shelf and sit there; muted, they doze.
- * They perk up as it rises into loud and sit down as it drops to quiet, at most once in 20 s.
+ * They perk up as it rises into loud and sit down as it drops to quiet, at most once in 20 s. With a beat (B2) they keep
+ * time, and standing on a floor the species nod on it, taking turns with their walks; the test dummy has no nod.
  */
 function Live({ around = false, shelf = false, hearing = false }: { around?: boolean; shelf?: boolean; hearing?: boolean }) {
   const name = hearing ? "hearing" : shelf ? "shelf" : around ? "around" : "live";
@@ -195,6 +208,9 @@ function Live({ around = false, shelf = false, hearing = false }: { around?: boo
   const [playback, setPlayback] = useState<Playback>("playing");
   const [track, setTrack] = useState(0);
   const [level, setLevel] = useState<Loudness | null>("loud");
+  const [tempo, setTempo] = useState<{ bpm: number; at: number } | null>(null);
+  const [halves, setHalves] = useState(false);
+  const beat = hearing && tempo ? { bpm: halves ? 2 * tempo.bpm : tempo.bpm, at: tempo.at } : undefined;
   const controls: [string, () => void][] = [
     ["play", () => setPlayback("playing")],
     ["pause", () => setPlayback("paused")],
@@ -203,7 +219,12 @@ function Live({ around = false, shelf = false, hearing = false }: { around?: boo
   ];
   const button: CSSProperties = { font: "inherit", height: 24 };
   return (
-    <section {...{ [section]: "" }} data-lab-playback={playback} {...(hearing ? { "data-lab-level": level ?? "none" } : {})} style={{ marginBottom: 24 }}>
+    <section
+      {...{ [section]: "" }}
+      data-lab-playback={playback}
+      {...(hearing ? { "data-lab-level": level ?? "none", "data-lab-beat": beat ? String(beat.bpm) : "none" } : {})}
+      style={{ marginBottom: 24 }}
+    >
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
         {controls.map(([label, act]) => (
           <button key={label} type="button" data-lab-control={label} onClick={act} style={button}>
@@ -223,6 +244,30 @@ function Live({ around = false, shelf = false, hearing = false }: { around?: boo
               {label}
             </button>
           ))}
+        {hearing &&
+          TEMPOS.map(([label, bpm]) => (
+            <button
+              key={label}
+              type="button"
+              data-lab-control={label}
+              aria-pressed={(tempo?.bpm ?? null) === bpm}
+              onClick={() => setTempo(bpm === null ? null : { bpm, at: performance.now() })}
+              style={{ ...button, fontWeight: (tempo?.bpm ?? null) === bpm ? 700 : 400 }}
+            >
+              {label}
+            </button>
+          ))}
+        {hearing && (
+          <button
+            type="button"
+            data-lab-control="half-beats"
+            aria-pressed={halves}
+            onClick={() => setHalves((h) => !h)}
+            style={{ ...button, fontWeight: halves ? 700 : 400 }}
+          >
+            half-beats
+          </button>
+        )}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
         {worn().map((skin) => (
@@ -231,6 +276,7 @@ function Live({ around = false, shelf = false, hearing = false }: { around?: boo
               skin={skin}
               playing={playback === "playing"}
               {...(hearing && level ? { loudness: level } : {})}
+              {...(beat ? { beat } : {})}
               trackKey={String(track)}
               edge={withShelf ? SHELF_TOP_EDGE : TOP_EDGE}
               outline={withShelf ? SHELF_OUTLINE : around ? OUTLINE : undefined}

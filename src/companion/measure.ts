@@ -1,6 +1,6 @@
 // Where the companion's surfaces are, measured from the player's real parts (PLAN.md §4b, M2 C2b, C3b, C5a). Pure:
 // boxes in, boxes out, all in one coordinate space (CSS px of the viewport, which the pet's fixed layer shares).
-import { FLOOR_ANIMATIONS, edgeLength, opaqueBounds, placeOnEdge, sitDepth, type EdgeBox, type Outline } from "./place";
+import { edgeLength, floorAnimationsOf, opaqueBounds, placeOnEdge, sitDepth, type EdgeBox, type Outline } from "./place";
 import { anchorOf, type Skin } from "./skin";
 
 export interface Box {
@@ -55,7 +55,7 @@ export function measureShelf(skin: Skin, card: Box, line: EdgeBox, parts: readon
   const n = edgeLength(line.width, px);
   const solid = parts.filter((b) => b.right > b.left && b.bottom > b.top);
   const E = 1e-9;
-  const bounds = FLOOR_ANIMATIONS.flatMap((animation) =>
+  const bounds = floorAnimationsOf(skin).flatMap((animation) =>
     ([1, -1] as const).map((facing) => ({ animation, facing, o: opaqueBounds(skin, [animation], facing < 0) })),
   );
   const clearOf = (left: number, top: number, o: { x0: number; y0: number; x1: number; y1: number }) => {

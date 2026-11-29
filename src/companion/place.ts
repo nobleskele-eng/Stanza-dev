@@ -65,6 +65,8 @@ export type Surface = "top" | "right" | "bottom" | "left" | "shelf";
 
 /** What it does standing on a floor (the top or a shelf): every pose a shelf must leave room for. */
 export const FLOOR_ANIMATIONS: readonly AnimationName[] = ["idle", "walk", "sit", "sleep", "wake", "react", "land"];
+/** A skin's floor poses: `FLOOR_ANIMATIONS`, and its nod if it has one (B2). */
+export const floorAnimationsOf = (skin: Skin): AnimationName[] => [...FLOOR_ANIMATIONS, ...(skin.animations.nod ? ["nod" as const] : [])];
 
 /**
  * The sprite's top-left (CSS px) and whether it's mirrored, for a pose anywhere on the outline (C3a). The top is

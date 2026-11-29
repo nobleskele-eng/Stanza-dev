@@ -2,7 +2,7 @@
 // as an "r", inches along as "—" and "n", sleeps curled into an "o", wakes through a "c", hangs on its silk as a "J",
 // pops up as an "i" whose dot is a heart, and falls as a "u". Deliberately not the cartoon "green worm in
 // glasses". Drawn for Stanza (docs/COMPANION.md, Originality); no reference sprite was used.
-import { animated, art, at, flipY, frame, posed, rotPosedCCW, shape } from "./pixels.mjs";
+import { animated, art, at, flipY, frame, nodded, posed, rotPosedCCW, shape } from "./pixels.mjs";
 
 // Slots: 1 ink rim, 2 paper, 3 rule line, 4 eye, 5 accent (z, heart), 6 silk.
 const paper = (rows) =>
@@ -179,6 +179,9 @@ export const bookworm = {
     land: animated({ fps: 6, loop: false }, [ground(DASH, MOUNTS.DASH, 1), r()]),
     over: animated({ fps: 3, loop: false, durations: [300], anchor: { x: 11, y: 11 } }, [put(OVER, MOUNTS.OVER, 0, 0)]),
     under: animated({ fps: 3, loop: false, durations: [300], anchor: { x: 11, y: 4 } }, [put(UNDER, MOUNTS.UNDER, 0, 0)]),
+    // The nod (B2): down on the beat, its standing frame back up on the half-beat. The brain times it by the beat;
+    // the fps is only for the lab's gallery.
+    nod: animated({ fps: 4, loop: true }, [nodded(r(), 10), r()]), // row 10: a row of its upright body
   },
   accessories: ACCESSORIES,
 };

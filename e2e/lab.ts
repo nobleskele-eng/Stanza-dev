@@ -51,10 +51,10 @@ export async function open(page: Page, section: Section = "live") {
   await page.clock.pauseAt(Math.max(1000, (await page.evaluate(() => Date.now())) + 100));
   await settle(page);
   // One record per mutation batch: React commits a pose change as one batch. Its cost is by what it changed: the pet's
-  // own box (its inline transform: a move), the art inside it (a redraw), or both.
+  // own box (its inline transform: a move), the art inside it (a redraw), or both. With it, the state it shows then.
   await page.evaluate(
     ([section, cost]) => {
-      const w = window as unknown as { petChanges: Record<string, { t: number; ms: number }[]> };
+      const w = window as unknown as { petChanges: Record<string, Change[]> };
       w.petChanges = {};
       for (const card of document.querySelectorAll(`[data-lab-${section}-skin]`)) {
         const id = card.getAttribute(`data-lab-${section}-skin`)!;
@@ -64,7 +64,7 @@ export async function open(page: Page, section: Section = "live") {
           const moved = records.some((r) => r.target === pet && r.attributeName === "style");
           const redrawn = records.some((r) => r.target !== pet);
           const ms = moved && redrawn ? cost.both : moved ? cost.move : redrawn ? cost.frame : 0;
-          w.petChanges[id].push({ t: performance.now(), ms });
+          w.petChanges[id].push({ t: performance.now(), ms, state: pet.getAttribute("data-pet-state") ?? "" });
         }).observe(pet, { attributes: true, childList: true, subtree: true });
       }
     },
@@ -90,8 +90,13 @@ export async function run(page: Page, ms: number, step: number, each?: () => Pro
   }
 }
 
-export const changes = (page: Page) =>
-  page.evaluate(() => (window as unknown as { petChanges: Record<string, { t: number; ms: number }[]> }).petChanges);
+/** One commit of a creature's pose: when (the fake clock), what it cost (`COST_MS`), and the state it shows. */
+export interface Change {
+  t: number;
+  ms: number;
+  state: string;
+}
+export const changes = (page: Page) => page.evaluate(() => (window as unknown as { petChanges: Record<string, Change[]> }).petChanges);
 export const states = (page: Page, section: Section = "live") =>
   page.$$eval(`[data-lab-${section}] .mp-companion`, (els) => els.map((e) => e.getAttribute("data-pet-state")));
 /** A click as a DOM event: Playwright's own click waits for animation frames, which the paused clock holds. */
@@ -116,7 +121,7 @@ export function busiestMinute(changes: readonly { t: number; ms: number }[]): nu
     while (changes[i].t - changes[j].t >= window) sum -= changes[j++].ms;
     most = Math.max(most, sum);
   }
-  return most;
+  return Math.round(most * 1e6) / 1e6; // a running sum of decimal costs drifts (brain.test.ts)
 }
 
 /** Every live creature on `surface` rests its anchor pixel on `edge` (the card's top, or the lab's shelf), within its length. */
@@ -211,7 +216,7 @@ export async function expectAround(page: Page, section: Section = "around") {
     if (p.surface === "top") continue; // expectOnEdge's anchor check
     if (p.surface === "shelf") {
       // expectOnEdge checks it stands on the line; here, that it's on its feet and covers no part.
-      check(["idle", "walk", "sit", "sleep", "wake", "react", "land"].includes(p.state), "not standing");
+      check(["idle", "walk", "sit", "sleep", "wake", "react", "land", "nod"].includes(p.state), "not standing");
       const over = (b: (typeof xs)[number], q: (typeof p.parts)[number]) => b.left < q.right - E && b.right > q.left + E && b.top < q.bottom - E && b.bottom > q.top + E;
       check(!xs.some((b) => p.parts.some((q) => over(b, q))), "a pixel over a part");
       continue;

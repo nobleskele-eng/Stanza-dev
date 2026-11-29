@@ -7,13 +7,18 @@ export const SKIN_FORMAT = 2;
 /** Every skin must have all of these (the C2 brain's states). */
 export const REQUIRED_ANIMATIONS = ["idle", "walk", "sit", "climb", "hang", "sleep", "wake", "react", "held", "fall", "land"] as const;
 /**
- * A skin may have these (C3c): the corner poses, played once at a corner between two surfaces. `over` is bent over a
- * corner it stands on (a top corner, or a shelf's door); `under` is bent under a bottom corner. Drawn for the card's
- * left side (mirrored on the right). Each needs its own anchor: the art pixel just outside the corner, diagonally
- * (`over`: above-left of the card's corner pixel; `under`: below-left), and no opaque pixel may fall on the card's side
- * of it. A skin without them switches surfaces at a corner in one change, as before.
+ * The corner poses (C3c), played once at a corner between two surfaces. `over` is bent over a corner it stands on (a
+ * top corner, or a shelf's door); `under` is bent under a bottom corner. Drawn for the card's left side (mirrored on
+ * the right). Each needs its own anchor: the art pixel just outside the corner, diagonally (`over`: above-left of the
+ * card's corner pixel; `under`: below-left), and no opaque pixel may fall on the card's side of it. A skin without
+ * them switches surfaces at a corner in one change, as before.
  */
-export const OPTIONAL_ANIMATIONS = ["over", "under"] as const;
+export const CORNER_ANIMATIONS = ["over", "under"] as const;
+/**
+ * A skin may have these: the corner poses, and `nod` (B2, the dance): two frames, down on the beat and back up on
+ * the half-beat, standing on a floor. A skin without a nod keeps time with the music but doesn't nod.
+ */
+export const OPTIONAL_ANIMATIONS = [...CORNER_ANIMATIONS, "nod"] as const;
 export type RequiredAnimation = (typeof REQUIRED_ANIMATIONS)[number];
 export type OptionalAnimation = (typeof OPTIONAL_ANIMATIONS)[number];
 export type AnimationName = RequiredAnimation | OptionalAnimation;
@@ -230,6 +235,8 @@ export function validateSkin(raw: unknown): { skin: Skin | null; issues: SkinIss
         }
         if ("anchor" in anim && !isAnchor(anim.anchor, grid)) add("anchor-invalid", `${path}.anchor`);
         if ("rig" in anim) checkRig(anim.rig, frames.length, grid, `${path}.rig`, add);
+        // The nod is down, then up (B2): the brain shows the first on the beat and the second on the half-beat.
+        if (name === "nod" && frames.length !== 2) add("frames-invalid", `${path}.frames`);
         // A corner pose places by its own anchor, and never on the card's side of it (C3c).
         if (name === "over" || name === "under") {
           if (!("anchor" in anim)) add("missing", `${path}.anchor`);

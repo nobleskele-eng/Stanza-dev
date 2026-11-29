@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Loudness } from "../types/player";
 import {
+  BAR,
   BUDGET_MS_PER_MINUTE,
   COST_MS,
   DROWSY_MS,
+  HALF_BEATS_BPM,
+  NOD_EVERY_BEAT_BPM,
+  STEP_ON_BEATS_BPM,
   FALL_TICK_MS,
   NOTICE_MS,
   SLEEP_LOOPS,
@@ -13,6 +17,7 @@ import {
   changeCost,
   createBrain,
   drop,
+  follow,
   nextChangeAt,
   pickUp,
   poke,
@@ -63,7 +68,10 @@ function run(skin: Skin, world: World, brain: Brain, from: number, to: number): 
   return { brain: b, changes };
 }
 
-/** The most CPU the changes spent in any window of a minute, ms. */
+/**
+ * The most CPU the changes spent in any window of a minute, ms, to the nanosecond: a running sum of thousands of
+ * decimal costs drifts (an hour's read 600.0000000000006 where the brain, summing each minute afresh, spent 600).
+ */
 function busiestMinute(changes: readonly { t: number; ms: number }[]): number {
   let most = 0;
   let sum = 0;
@@ -72,7 +80,7 @@ function busiestMinute(changes: readonly { t: number; ms: number }[]): number {
     while (changes[i].t - changes[j].t >= MINUTE) sum -= changes[j++].ms;
     most = Math.max(most, sum);
   }
-  return most;
+  return Math.round(most * 1e6) / 1e6;
 }
 
 const skins = Object.values(SKINS);
@@ -1075,3 +1083,230 @@ describe("companion brain hearing the music (B2a)", () => {
     }
   });
 });
+
+describe("companion brain dancing to the beat (B2, the dance)", () => {
+  const around: World = { ...playing, edge: { length: 124, noSit: [[20, 40]] }, around: { side: 44, bottom: 124 } };
+  const shelfWorld: World = { ...around, around: { side: 76, bottom: 124 }, shelf: { length: 44, left: 0, doors: ["left"], at: 67 } };
+  /** The owner's tempos on the dance's sheet. */
+  const TEMPOS = [97, 110, 140];
+  const beat = (world: World, bpm: number, at = 123): World => ({ ...world, beat: { bpm, at } });
+  const loud = (world: World): World => ({ ...world, loudness: "loud" });
+  /** Whether `t` falls on a grid of `period` through `at` (within a microsecond). */
+  const on = (t: number, period: number, at = 123) => Math.abs((t - at) / period - Math.round((t - at) / period)) * period < 1e-3;
+  const nodders = skins.filter((s) => s.animations.nod);
+  const dummy = SKINS["test-dummy"];
+  const standingAt = (mode: "idle" | "nod", frame: number) => ({ mode, frame, surface: "top", x: 9, facing: 1, air: null }) as const;
+
+  it("every species has a nod, made from its standing frame: one pixel lower above the knees, its feet where they were", () => {
+    expect(nodders.map((s) => s.id).sort()).toEqual(["bookworm", "cassette", "pilcrow"]);
+    expect(dummy.animations.nod, "the test dummy has none: it keeps time only").toBeUndefined();
+    for (const skin of nodders) {
+      const [down, up] = skin.animations.nod!.frames;
+      expect(up, `${skin.id}: up is its standing frame`).toEqual(skin.animations.idle.frames[0]);
+      expect(down[15], `${skin.id}: the bottom row as before`).toEqual(up[15]);
+      expect(down[14], `${skin.id}: its feet where they were`).toEqual(up[14]);
+      expect(down[0], `${skin.id}: a blank row on top`).toMatch(/^\.+$/);
+      expect(changeCost(skin, standingAt("idle", 0), standingAt("nod", 1)), `${skin.id}: up from standing draws nothing`).toBe(0);
+      expect(changeCost(skin, standingAt("nod", 1), standingAt("nod", 0)), `${skin.id}: a nod is a frame swap`).toBe(COST_MS.frame);
+    }
+  });
+
+  it("follows the music's beat, but keeps its tempo when that gives way to its half-beats (3a)", () => {
+    expect(follow(null, undefined)).toBeNull();
+    expect(follow(null, { bpm: 110, at: 50 })).toEqual({ period: 60_000 / 110, at: 50 });
+    const held = follow(null, { bpm: 110, at: 50 })!;
+    // Its half-beats, in phase with its beats: the same tempo, on its own beats.
+    const halves = follow(held, { bpm: 220, at: 50 + 3 * (30_000 / 110) })!;
+    expect(halves.period).toBeCloseTo(held.period, 6);
+    expect(on(halves.at, held.period, held.at), "on its own beats").toBe(true);
+    // A little faster (within 3%): still its half-beats, at the music's timing, on the half-beat nearest its beat.
+    const drifted = follow(held, { bpm: 222, at: 1000 })!;
+    expect(drifted.period).toBeCloseTo(2 * (60_000 / 222), 6);
+    const phase = (((drifted.at - held.at) / held.period) % 1 + 1) % 1;
+    expect(Math.min(phase, 1 - phase), "nearer its beat than its off-beat").toBeLessThan(0.25);
+    // Back to the beats, or another tempo altogether: it follows the music.
+    expect(follow(halves, { bpm: 110, at: 77 })).toEqual({ period: 60_000 / 110, at: 77 });
+    expect(follow(held, { bpm: 140, at: 9 })).toEqual({ period: 60_000 / 140, at: 9 });
+    // Heard only at its half-beats from the start (faster than any beat Rust reports): every other one.
+    expect(follow(null, { bpm: 194.5, at: 0 })!.period).toBeCloseTo(2 * (60_000 / 194.5), 6);
+    expect(HALF_BEATS_BPM).toBeGreaterThan(140);
+  });
+
+  it("with no beat it lives as it did: a world without one and one with it unset are the same world", () => {
+    for (const skin of skins) {
+      const a = run(skin, loud(shelfWorld), createBrain(skin, loud(shelfWorld), 0, 5), 0, 20 * MINUTE).changes;
+      const unset: World = { ...loud(shelfWorld), beat: undefined };
+      expect(run(skin, unset, createBrain(skin, unset, 0, 5), 0, 20 * MINUTE).changes, skin.id).toEqual(a);
+    }
+  });
+
+  it("keeps time (A): steps on the half-beats (the beats above 120 BPM), blinks on a beat, a hang's sway every second beat, a walk starting on a half-beat", () => {
+    for (const skin of skins)
+      for (const bpm of TEMPOS) {
+        const w = loud(beat(shelfWorld, bpm));
+        const p = 60_000 / bpm;
+        const step = bpm > STEP_ON_BEATS_BPM ? p : p / 2;
+        const { changes } = run(skin, w, createBrain(skin, w, 0, 7), 0, 30 * MINUTE);
+        const off: string[] = [];
+        let [steps, rests] = [0, 0];
+        for (let i = 1; i < changes.length; i++) {
+          const [a, b, t] = [changes[i - 1].pose, changes[i].pose, changes[i].t];
+          const what = `${skin.id} ${bpm}: ${a.animation}${a.frame} to ${b.animation}${b.frame} at ${t.toFixed(1)}`;
+          if ((a.animation === "walk" || a.animation === "climb") && b.animation === a.animation) {
+            steps++;
+            if (!on(t, step)) off.push(`${what} (a step)`);
+          } else if ((b.animation === "idle" || b.animation === "sit") && a.animation === b.animation && a.frame === 0 && frameMs(skin.animations[a.animation], 0) >= p / 2) {
+            rests++;
+            if (!on(t, p)) off.push(`${what} (a blink)`);
+          } else if (a.animation === "hang" && b.animation === "hang") {
+            rests++;
+            if (!on(t, 2 * p)) off.push(`${what} (a sway)`);
+          } else if (b.animation === "walk" && ["idle", "sit", "nod"].includes(a.animation)) {
+            rests++;
+            if (!on(t, p / 2)) off.push(`${what} (a walk's start)`);
+          }
+        }
+        expect(off.slice(0, 5)).toEqual([]);
+        expect(steps, `${skin.id} ${bpm}: it walked and climbed`).toBeGreaterThan(100);
+        expect(rests, `${skin.id} ${bpm}: it blinked, swayed and set off`).toBeGreaterThan(10);
+      }
+  });
+
+  it("nods on the beat (B's nod): down on a beat, up on the half-beat after; on every other beat above 115 BPM", () => {
+    for (const skin of nodders)
+      for (const bpm of TEMPOS) {
+        const w = loud(beat(shelfWorld, bpm));
+        const p = 60_000 / bpm;
+        // Step by step, so a dance that follows another (where it can neither walk nor sit) is told apart by its plan.
+        let br = createBrain(skin, w, 0, 3);
+        let [downs, lastDown, plan] = [0, -Infinity, NaN];
+        for (;;) {
+          const at = nextChangeAt(br, skin, w);
+          if (at === null || at > 30 * MINUTE) break;
+          const before = br;
+          br = advance(br, skin, w, at);
+          if (br.mode !== "nod") continue;
+          if (br.until !== plan) [plan, lastDown] = [br.until, -Infinity];
+          if (before.mode === "nod" && before.frame === 1 && br.frame === 0) {
+            downs++;
+            expect(on(at, p), `${skin.id} ${bpm}: a nod at ${at} is on a beat`).toBe(true);
+            if (lastDown > -Infinity) expect(bpm > NOD_EVERY_BEAT_BPM ? [2] : [1, 2], `${skin.id} ${bpm}: beats between nods`).toContain(Math.round((at - lastDown) / p));
+            lastDown = at;
+          } else if (before.mode === "nod" && before.frame === 0 && br.frame === 1) expect(at - lastDown, `${skin.id} ${bpm}: up half a beat after`).toBeCloseTo(p / 2, 6);
+        }
+        expect(downs, `${skin.id} ${bpm}: it danced`).toBeGreaterThan(100);
+      }
+  });
+
+  it("takes turns (1c): a dance of whole bars where it stands, then a walk, a sit or a corner; it still roams the outline", () => {
+    for (const skin of nodders) {
+      const w = loud(beat(shelfWorld, 110));
+      const p = 60_000 / 110;
+      // Step by step: a dance is told apart by its plan (its end), so one straight after another counts.
+      let br = createBrain(skin, w, 0, 11);
+      const time: Record<string, number> = {};
+      let [dances, again, prevT] = [0, 0, 0];
+      for (;;) {
+        const at = nextChangeAt(br, skin, w);
+        if (at === null || at > 60 * MINUTE) break;
+        time[br.mode] = (time[br.mode] ?? 0) + at - prevT;
+        prevT = at;
+        const before = br;
+        br = advance(br, skin, w, at);
+        if (before.mode === "nod" && (br.mode !== "nod" || br.until !== before.until)) {
+          dances++;
+          if (br.mode === "nod" || br.mode === "idle") again++;
+          expect(on(at, p / 2), `${skin.id}: a dance ends on a half-beat`).toBe(true);
+        }
+        if (br.mode === "nod" && (before.mode !== "nod" || br.until !== before.until)) {
+          // Planned in whole bars from its first nod; its end may then wait for room in the budget, as a rest's does.
+          const beats = (br.until - br.dance!.next) / p;
+          expect(Math.abs(beats / BAR - Math.round(beats / BAR)), `${skin.id}: whole bars`).toBeLessThan(1e-6);
+          expect(Math.round(beats), `${skin.id}: a bar at least`).toBeGreaterThanOrEqual(BAR);
+        }
+      }
+      expect(dances, skin.id).toBeGreaterThan(60);
+      expect(again / dances, `${skin.id}: it moves on after a dance (${again} of ${dances} didn't)`).toBeLessThan(0.05);
+      const share = (m: string) => (time[m] ?? 0) / (60 * MINUTE);
+      expect(share("nod"), `${skin.id}: dancing`).toBeGreaterThan(0.15);
+      expect(share("climb") + share("hang"), `${skin.id}: still roaming the outline`).toBeGreaterThan(0.1);
+    }
+  });
+
+  it("stays within the budget for hours at your tempos, at every level, the test dummy too", () => {
+    for (const skin of skins)
+      for (const bpm of TEMPOS)
+        for (const level of ["loud", "medium", "quiet", undefined] as const) {
+          const w: World = { ...beat(shelfWorld, bpm), ...(level ? { loudness: level } : {}) };
+          const { changes } = run(skin, w, createBrain(skin, w, 0, 2), 0, 60 * MINUTE);
+          expect(busiestMinute(changes), `${skin.id} ${bpm} ${level ?? "no level"}: busiest minute`).toBeLessThanOrEqual(BUDGET_MS_PER_MINUTE);
+        }
+  });
+
+  it("the test dummy has no nod: it keeps time and never dances", () => {
+    const w = loud(beat(shelfWorld, 110));
+    const { changes } = run(dummy, w, createBrain(dummy, w, 0, 4), 0, 20 * MINUTE);
+    expect(changes.some((c) => c.pose.animation === "nod")).toBe(false);
+    expect(changes.some((c) => c.pose.animation === "walk")).toBe(true);
+  });
+
+  it("at the half-beats it keeps its tempo (3a): its nods carry on every other half-beat", () => {
+    for (const skin of nodders) {
+      const w = beat(shelfWorld, 97);
+      const first = runTill(skin, w, createBrain(skin, w, 0, 6), 30 * MINUTE, (b) => b.mode === "nod" && b.frame === 0);
+      expect(first, skin.id).not.toBeNull();
+      // The music's beat gives way to its half-beats, in phase.
+      const halves = beat(shelfWorld, 194);
+      const after = setWorld(first!.brain, skin, w, halves, first!.t + 1);
+      const { changes } = run(skin, halves, after, first!.t + 1, first!.t + 5 * MINUTE);
+      const downs = changes.filter((c, i) => c.pose.animation === "nod" && c.pose.frame === 0 && i > 0 && changes[i - 1].pose.animation === "nod");
+      expect(downs.length, skin.id).toBeGreaterThan(10);
+      for (const d of downs) expect(on(d.t, 2 * (60_000 / 194)), `${skin.id}: a nod at ${d.t} on every other half-beat`).toBe(true);
+    }
+  });
+
+  it("when the beat goes it stands up at once and lives as before; when the music stops it stands up, then falls asleep", () => {
+    for (const skin of nodders) {
+      const w = beat(shelfWorld, 110);
+      const down = runTill(skin, w, createBrain(skin, w, 0, 8), 30 * MINUTE, (b) => b.mode === "nod" && b.frame === 0);
+      expect(down, skin.id).not.toBeNull();
+      const none: World = { ...w, beat: undefined };
+      const up = setWorld(down!.brain, skin, w, none, down!.t + 10);
+      expect([pose(up).animation, pose(up).frame], `${skin.id}: standing`).toEqual(["idle", 0]);
+      expect(run(skin, none, up, down!.t + 10, down!.t + 5 * MINUTE).changes.some((c) => c.pose.animation === "nod"), `${skin.id}: no more nods`).toBe(false);
+      const stopped: World = { ...w, playing: false };
+      const still = setWorld(down!.brain, skin, w, stopped, down!.t + 10);
+      expect(pose(still).animation, `${skin.id}: up, the music off`).toBe("idle");
+      const asleep = run(skin, stopped, still, down!.t + 10, down!.t + 10 + DROWSY_MS + 100).changes.map((c) => c.pose.animation);
+      expect(asleep[asleep.length - 1], `${skin.id}: asleep`).toBe("sleep");
+      expect(asleep.includes("nod"), `${skin.id}: no nod while it dozes off`).toBe(false);
+    }
+  });
+
+  it("a beat that comes while it stands makes the stand a dance; under reduced motion a beat changes nothing", () => {
+    for (const skin of nodders) {
+      const w = loud(shelfWorld);
+      const standing = runTill(skin, w, createBrain(skin, w, 0, 9), 30 * MINUTE, (b) => b.mode === "idle" && b.frame === 0 && b.until > b.frameAt + 2000);
+      expect(standing, skin.id).not.toBeNull();
+      const withBeat = beat(w, 97);
+      const dancing = setWorld(standing!.brain, skin, w, withBeat, standing!.t + 1);
+      expect(pose(dancing).animation, `${skin.id}: dancing`).toBe("nod");
+      expect(dancing.changes.length, `${skin.id}: standing up for it draws nothing`).toBe(standing!.brain.changes.length);
+      const still: World = { ...withBeat, reducedMotion: true };
+      const b = createBrain(skin, still, 0, 2);
+      expect(nextChangeAt(b, skin, still), `${skin.id}: reduced motion`).toBeNull();
+      expect(pose(setWorld(b, skin, still, { ...still, beat: { bpm: 140, at: 5 } }, 1000))).toEqual(pose(b));
+    }
+  });
+});
+
+/** Runs the brain until its state matches `when`, or `to`; null if it never does. */
+function runTill(skin: Skin, world: World, brain: Brain, to: number, when: (b: Brain) => boolean): { brain: Brain; t: number } | null {
+  let b = brain;
+  for (;;) {
+    const at = nextChangeAt(b, skin, world);
+    if (at === null || at > to) return null;
+    b = advance(b, skin, world, at);
+    if (when(b)) return { brain: b, t: at };
+  }
+}

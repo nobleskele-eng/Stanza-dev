@@ -56,6 +56,7 @@ export function Companion({
   palette = "default",
   playing,
   loudness,
+  beat,
   trackKey,
   edge,
   outline,
@@ -73,6 +74,11 @@ export function Companion({
   playing: boolean;
   /** What it hears while the music plays (B2a: it roams, calms down or settles by it). Absent: as before B2. */
   loudness?: Loudness;
+  /**
+   * A steady beat in the music (B2, the dance): its tempo, and when one beat falls, on `performance.now()`'s clock. It
+   * keeps time with it, and nods on it standing on a floor. Absent: as before.
+   */
+  beat?: { bpm: number; at: number };
   /** Changes when a new track starts (the creature reacts). */
   trackKey: string;
   /** The edge it lives on, in its positioned container's CSS px. Keep `left` and `top` on whole device px. */
@@ -109,6 +115,7 @@ export function Companion({
   const side = outline ? edgeLength(outline.height, px) : 0;
   const bottom = outline ? edgeLength(outline.width, px) : 0;
   const ledge = outline ? shelf : null;
+  const [bpm, beatAt] = [beat?.bpm, beat?.at];
   // Its positions from the top's (the card's left), and the side position whose climb anchor is level with its stand.
   const shelfKey = ledge
     ? JSON.stringify({
@@ -123,11 +130,12 @@ export function Companion({
       playing,
       reducedMotion,
       ...(loudness ? { loudness } : {}),
+      ...(bpm !== undefined && beatAt !== undefined ? { beat: { bpm, at: beatAt } } : {}),
       edge: { length, noSit: noSitRanges(skin, JSON.parse(blockedKey), px) },
       ...(side ? { around: { side, bottom } } : {}),
       ...(side && shelfKey ? { shelf: JSON.parse(shelfKey) } : {}),
     }),
-    [playing, loudness, reducedMotion, length, blockedKey, skin, px, side, bottom, shelfKey],
+    [playing, loudness, bpm, beatAt, reducedMotion, length, blockedKey, skin, px, side, bottom, shelfKey],
   );
 
   const brain = useRef<Brain | null>(null);

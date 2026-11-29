@@ -14,7 +14,7 @@ bundled skin against it.
   v1 files are rejected. Every bundled skin is generated, so moving to v2 was a regeneration.
 
   Optional additions since, still v2 (no skin outside this repo exists yet; the loader is M3): the corner poses
-  (C3c) and accessories with their `rig` (D2b, below).
+  (C3c), accessories with their `rig` (D2b), and the nod (B2, 2026-11-28), all below.
 
 Status (M2 D2c): the renderer, the validator, the registry, the brain (`src/companion/brain.ts`), the
 `Companion` component and the dev-only Companion lab exist.
@@ -177,6 +177,30 @@ corner in one change, as the test dummy does.
   - **cassette:** its shell can't bend, so it's the climb's body with one leg hooked over the top edge, or under the
     bottom edge.
 
+## Optional: the nod (B2, 2026-11-28, still format 2)
+
+A skin may add `nod`: the creature dancing to the music's beat while it stands on a floor (B's nod, the owner's pick
+from the dance's sheet, 2026-11-23). Without it the creature keeps time but doesn't nod, as the test dummy does.
+
+| Frame | Shows | When the brain shows it |
+|---|---|---|
+| 0 | Down: its standing pose one pixel lower above the knees, its feet where they were | On the beat |
+| 1 | Up: its standing pose (`idle`'s first frame) | On the half-beat after |
+
+- **Exactly two frames,** or the skin is rejected (`frames-invalid`). It stands on the skin's anchor, like `idle`, and
+  needs a `rig` for every mount the skin's accessories use, like every animation.
+- **The brain times it by the beat,** not by `fps` or `durations`: those only play it in the lab's gallery.
+- **Up from standing draws nothing:** frame 1 is the same art as `idle`'s first frame, so a dance starting from a
+  stand, or ending in one, isn't a visible change (the brain counts a change by what it draws, below).
+- **Made, not drawn** (`nodded`, `scripts/companions/pixels.mjs`), as on the dance's sheet: from the standing frame,
+  one repeated row of the legs or body comes out and a blank row goes on top, so the body dips a pixel while the
+  feet stay on the floor; the mounts above that row move down with it. The row: pilcrow 11 and cassette 12 (a leg
+  row), bookworm 10 (a row of its upright body).
+- **With a beat the brain times the others too** (B2, A): `walk` and `climb` frames land on the half-beats (on the
+  beats above 120 BPM), a resting frame of `idle` or `sit` that lasts half a beat or more ends on a beat (so a blink
+  starts on one), and `hang`'s frames change every second beat. A blink's own short frame, the reactions, the
+  corner poses and the falls keep their `durations`.
+
 ## Optional: accessories (D2b, 2026-11-07, still format 2)
 
 A skin may list things its creature can wear. Each is drawn **once**, upright and facing right, and every frame says
@@ -257,6 +281,11 @@ kind, not on the window's size (P2b; measured again with a walk frame on 2026-11
   - Optional changes (another blink loop, another sleepy loop, a walk) only start when the last minute leaves room
     for all of their frames, at their cost. A walk also keeps room for its start and its stop, and a climb leg for
     its stop, at a walk frame's cost each: the start may turn it, and the stop may be a corner.
+  - A dance (B2) is planned like a walk: it starts only when the last minute leaves room for its first change and
+    every nod in it, two frame swaps each. On every beat up to 115 BPM, on every other beat above that or when the
+    budget can't cover every beat, and not at all when it can't cover that.
+  - A change is what it draws: another pose or frame with the same art (a nod's up from standing, `land`'s last frame
+    to `idle`) costs nothing (B2, 2026-11-28).
   - Changes caused by the music always happen: falling asleep, waking, reacting to a track change. So do changes
     caused by the pointer (C4a): a click's reaction, a pick-up, a fall, a landing.
   - Being carried moves the creature with the pointer. Those moves aren't the creature's own changes, and the budget
@@ -318,7 +347,7 @@ kind, not on the window's size (P2b; measured again with a walk frame on 2026-11
   - **What a shelf is:** a floor inside the card. The creature idles, walks, sits, sleeps and reacts there as on the
     top.
   - **Trimmed to fit:** `measureShelf` (`src/companion/measure.ts`) keeps only the positions where none of its floor
-    poses (`FLOOR_ANIMATIONS`, both facings) puts an opaque pixel over a part. The lab's 112 px shelf ends up 88–90 px:
+    poses (`FLOOR_ANIMATIONS` and its nod, both facings) puts an opaque pixel over a part. The lab's 112 px shelf ends up 88–90 px:
     a pose any further along would touch the badge.
   - **Doors:** a shelf must touch a side of the card (within an art pixel). That end is its door. Climbing that side, a
     leg stops level with the shelf, and it mostly steps in (70%). Walking to the door end, it steps back out onto the
@@ -330,6 +359,11 @@ kind, not on the window's size (P2b; measured again with a walk frame on 2026-11
   - **Drops:** falling down the card's face, the shelf catches it unless something to slide off is higher up. Feet
     within 3 art px below the shelf's line step up onto it.
   - **Reduced motion, or the shelf going away:** it goes back to the top, straight above where it was.
+- **Hearing cards** (B2a, `?lab=companion&hearing`): the shelf cards with the music's level, set by hand (loud at
+  first), and since B2 a steady beat to dance to: 97, 110 or 140 BPM (your tracks' tempos on the dance's sheet), from
+  the moment you press one, or none. "half-beats" doubles it in phase, a beat giving way to its half-beats; they keep
+  their tempo (3a). With a beat they keep time, and the species nod standing on a floor, taking turns with their walks
+  and climbs; the test dummy has no nod. Off by default, so the cards live as before until you press one.
 - **Each skin in context** at the top, at real size around a plain mock card (no text), on a light and a dark backdrop:
   - walking, asleep and sitting on the top edge;
   - hanging under the bottom edge;

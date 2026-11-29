@@ -1,7 +1,7 @@
 // D1 concept A, "pilcrow": the paragraph mark ¶ as a creature. Its bowl is the head (one eye), its two stems are
 // the legs. Proofreader's-pencil red, so it reads on light and dark cards. Drawn for Stanza (docs/COMPANION.md,
 // Originality); no reference sprite was used.
-import { animated, art, at, blank, flipPosedY, frame, over, place, posed, rotPosedCCW, shift } from "./pixels.mjs";
+import { animated, art, at, blank, flipPosedY, frame, nodded, over, place, posed, rotPosedCCW, shift } from "./pixels.mjs";
 
 // Slots: 1 red, 2 shade, 3 eye white, 4 pupil, 5 accent (z, heart).
 const EYES = {
@@ -139,6 +139,9 @@ export const pilcrow = {
     land: animated({ fps: 6, loop: false }, [stand("closed", "squat"), standing]),
     over: animated({ fps: 3, loop: false, durations: [300], anchor: { x: 12, y: 12 } }, [OVER]),
     under: animated({ fps: 3, loop: false, durations: [300], anchor: { x: 12, y: 3 } }, [flipPosedY(OVER)]),
+    // The nod (B2): down on the beat, its standing frame back up on the half-beat. The brain times it by the beat;
+    // the fps is only for the lab's gallery.
+    nod: animated({ fps: 4, loop: true }, [nodded(standing, 11), standing]), // row 11: a leg row
   },
   accessories: ACCESSORIES,
 };

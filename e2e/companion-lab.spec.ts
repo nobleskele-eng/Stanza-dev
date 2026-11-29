@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
-import { OPTIONAL_ANIMATIONS, REQUIRED_ANIMATIONS, type AnimationName, type Skin } from "../src/companion/skin";
+import { CORNER_ANIMATIONS, OPTIONAL_ANIMATIONS, REQUIRED_ANIMATIONS, type AnimationName, type Skin } from "../src/companion/skin";
 
 // Every skin folder, read like the theme specs read theme.json (Playwright's loader won't import JSON without an
 // import attribute). companion.test.ts checks that the registry bundles exactly these.
@@ -189,7 +189,7 @@ for (const dpr of [1, 1.25, 1.5, 2]) {
       for (const id of Object.keys(SKINS)) {
         const poses = page.locator(`[data-lab-scenes] [data-lab-skin="${id}"] [data-lab-scene="light"] [data-lab-pose]`);
         // Five poses round the card, and each corner pose the skin has (C3c).
-        await expect(poses).toHaveCount(5 + OPTIONAL_ANIMATIONS.filter((a) => SKINS[id].animations[a]).length);
+        await expect(poses).toHaveCount(5 + CORNER_ANIMATIONS.filter((a) => SKINS[id].animations[a]).length);
         const offsets = await poses.evaluateAll((els) =>
           els.map((el) => {
             const m = new DOMMatrix(getComputedStyle(el).transform);

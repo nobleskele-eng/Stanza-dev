@@ -1,7 +1,7 @@
 // D1 concept C, "cassette": a little tape on two legs. Its reels are its eyes, and they turn while it walks (the
 // player's music, made visible). It hangs from a loop of its own tape under the card. Drawn for Stanza
 // (docs/COMPANION.md, Originality); no reference sprite was used.
-import { animated, art, frame, over, place, posed, recolor, rotPosedCCW } from "./pixels.mjs";
+import { animated, art, frame, nodded, over, place, posed, recolor, rotPosedCCW } from "./pixels.mjs";
 
 // Slots: 1 outline, 2 shell, 3 label, 4 reel, 5 window/hub, 6 label stripe, 7 tape, 8 accent (z, heart).
 const SHELL = art([
@@ -123,6 +123,9 @@ export const cassette = {
     land: animated({ fps: 6, loop: false }, [stand("closed", "tuck"), stand()]),
     over: animated({ fps: 3, loop: false, durations: [300], anchor: { x: 14, y: 6 } }, [OVER]),
     under: animated({ fps: 3, loop: false, durations: [300], anchor: { x: 14, y: 10 } }, [UNDER]),
+    // The nod (B2): down on the beat, its standing frame back up on the half-beat. The brain times it by the beat;
+    // the fps is only for the lab's gallery.
+    nod: animated({ fps: 4, loop: true }, [nodded(stand(), 12), stand()]), // row 12: a leg row
   },
   accessories: ACCESSORIES,
 };

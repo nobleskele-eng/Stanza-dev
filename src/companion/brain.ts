@@ -15,6 +15,15 @@
 // when the music rises into loud and sits down when it drops to quiet, at most once in `NOTICE_MS`. A new level
 // changes its next choice, and how soon that comes, never the move it's in. With no level it lives as it did before.
 //
+// It dances to the beat (B2, the owner's picks from the dance's sheet, docs/DECISIONS.md 2026-11-23). Given a steady
+// beat (`World.beat`), it keeps time (A): its steps land on the half-beats (on the beats above 120 BPM), a blink starts
+// on a beat, a hang's sway comes every second beat, and its rests end on a half-beat. Standing on a floor it nods
+// instead of standing still (B's nod): down on the beat, up on the half-beat, on every other beat above 115 BPM or when
+// the budget can't cover every beat. A dance lasts its stand, in whole bars of 4 beats (its own count: it can't tell
+// where the music's bars begin), and then it moves on, walking, sitting or round a corner, before it dances again (1c,
+// taking turns). When the music's beat gives way to its half-beats, it keeps its tempo (3a, `follow`). With no beat it
+// lives as before.
+//
 // The change budget (C0 spike, docs/DECISIONS.md 2026-10-17): every visible change re-composites the whole
 // transparent window, so the creature is still most of the time. Since B2 (2026-11-23) the budget is milliseconds of
 // CPU, not a count: each change costs what its kind costs in the release exe (`COST_MS`: a frame swap, a move, or both
@@ -26,7 +35,7 @@
 import type { Loudness } from "../types/player";
 import type { Door } from "./measure";
 import type { Surface } from "./place";
-import { MAX_STEP, REQUIRED_ANIMATIONS, animationOf, frameMs, stepPx, type AnimationName, type Skin } from "./skin";
+import { MAX_STEP, REQUIRED_ANIMATIONS, animationOf, frameMs, stepPx, type AnimationName, type Skin, type SkinAnimation } from "./skin";
 
 /** Every animation is a state of the brain (C4a added the last three: held, fall, land). */
 export type Mode = AnimationName;
@@ -68,6 +77,11 @@ export interface World {
    * (muted, at zero), which it treats as no music. Absent while nothing measures it: it lives as before B2.
    */
   loudness?: Loudness;
+  /**
+   * A steady beat in the music (B2, the dance): its tempo, and when one beat falls, on this brain's clock. Absent: none is
+   * steady, and it lives as before.
+   */
+  beat?: { bpm: number; at: number };
   /** The top edge. */
   edge: Edge;
   /**
@@ -131,6 +145,13 @@ export interface Brain {
   quietSince: number | null;
   /** When it last reacted to the music (B2a): a change of level it noticed, or a new track. Null: not yet. */
   noticedAt: number | null;
+  /**
+   * The beat it keeps time with (B2): the music's, except that it keeps its tempo when the music's gives way to its
+   * half-beats (3a, `follow`). Null with no beat.
+   */
+  beat: Grid | null;
+  /** Dancing (mode `nod`, B2): it nods on every `every`-th beat, the next one at `next`. Null in every other mode. */
+  dance: { every: 1 | 2; next: number } | null;
   /** mulberry32 state (the generator unrolled into `random` below, so the brain stays plain data). */
   rng: number;
   /** The visible changes of the last minute, oldest first: when each happened, and what it cost (ms, `COST_MS`). */
@@ -145,6 +166,51 @@ export interface Pose {
   facing: 1 | -1;
   /** Held or falling: the sprite box, which then places it instead of `surface` and `x`. */
   air: Point | null;
+}
+
+/** A beat: its period, and when one of its beats falls, ms on the brain's clock. */
+export interface Grid {
+  period: number;
+  at: number;
+}
+
+/** It nods on every beat up to this tempo, and on every other beat above it, to stay within the budget (the sheet's B). */
+export const NOD_EVERY_BEAT_BPM = 115;
+/** Walking or climbing in time (A), it steps on the half-beats, or on the beats above this tempo: about its usual pace. */
+export const STEP_ON_BEATS_BPM = 120;
+/**
+ * A beat faster than this is its half-beats: Rust reports the beats at 70–140 BPM (or near either end, in the octave it
+ * holds for a track) and the half-beats at twice that. It keeps time with every other one.
+ */
+export const HALF_BEATS_BPM = 150;
+/** Two tempos are the same beat within this share of each other (as Rust's `SAME_TEMPO`, pulse.rs). */
+const SAME_TEMPO = 0.03;
+/** A dance is whole bars of this many beats. */
+export const BAR = 4;
+
+/** The first time on a grid of `period` through `at` that falls at or after `t` (to within a nanosecond). */
+function onGrid(period: number, at: number, t: number): number {
+  const k = Math.ceil((t - at) / period);
+  const before = at + (k - 1) * period;
+  return before >= t - 1e-6 ? before : at + k * period;
+}
+const bpmOf = (g: Grid) => 60_000 / g.period;
+/** Its steps in time (A): on the half-beats, or on the beats where the half-beats would be faster than its usual pace. */
+const stepOf = (g: Grid) => (bpmOf(g) > STEP_ON_BEATS_BPM ? g.period : g.period / 2);
+
+/**
+ * The beat it keeps time with (B2), given the one it kept (`held`) and the music's now. It follows the music's beat,
+ * except when that is twice its own tempo, its half-beats: then it keeps its tempo, on the half-beats nearest its own
+ * beats (3a, the owner's pick). A beat first heard faster than `HALF_BEATS_BPM` is half-beats too: every other one.
+ */
+export function follow(held: Grid | null, beat: World["beat"]): Grid | null {
+  if (!beat || !(beat.bpm > 0) || !Number.isFinite(beat.at)) return null;
+  const p = 60_000 / beat.bpm;
+  if (held && Math.abs(2 * p - held.period) <= SAME_TEMPO * held.period) {
+    const mine = held.at + Math.round((beat.at - held.at) / held.period) * held.period;
+    return { period: 2 * p, at: beat.at + Math.round((mine - beat.at) / p) * p };
+  }
+  return beat.bpm > HALF_BEATS_BPM ? { period: 2 * p, at: beat.at } : { period: p, at: beat.at };
 }
 
 /**
@@ -199,7 +265,7 @@ export const STEP_OUT_CHANCE = 0.6;
 /** A climb leg the budget can't cover yet is tried again this much later. */
 const RETRY_MS = 2000;
 /** A floor's modes (the top's, or a shelf's): what it does there, and what the music can change (sleep, wake, a reaction). */
-const AWAKE: readonly Mode[] = ["idle", "walk", "sit", "wake", "react"];
+const AWAKE: readonly Mode[] = ["idle", "walk", "sit", "wake", "react", "nod"];
 /** Where it stands rather than clings or hangs: it sleeps and reacts only there. */
 const isFloor = (s: Surface) => s === "top" || s === "shelf";
 /** A fall moves this often, whatever the `fall` animation's frame rate: falls are short. */
@@ -324,8 +390,9 @@ type Shown = "mode" | "frame" | "surface" | "x" | "facing" | "air";
 /**
  * What showing `b` after `a` costs (ms, `COST_MS`), 0 when nothing visible changed. It moves when its box does: another
  * surface, place or point in the air, another animation's anchor, or a turn (a mirrored anchor sits elsewhere in the
- * grid). Its art is redrawn for another animation, frame or facing. On a side the art is the same whichever way it
- * climbs (place.ts), so a turn there isn't shown.
+ * grid). Its art is redrawn when it's other art, or turned. Another animation or frame with the same art costs nothing:
+ * the sprite's paths stay as they are (B2: a nod's up is its standing frame). On a side the art is the same whichever
+ * way it climbs (place.ts), so a turn there isn't shown.
  */
 export function changeCost(skin: Skin, a: Pick<Brain, Shown>, b: Pick<Brain, Shown>): number {
   const side = (s: Surface) => s === "left" || s === "right";
@@ -334,7 +401,9 @@ export function changeCost(skin: Skin, a: Pick<Brain, Shown>, b: Pick<Brain, Sho
   const [p, q] = [anchor(a.mode), anchor(b.mode)];
   const air = a.air === b.air || (!!a.air && !!b.air && a.air.x === b.air.x && a.air.y === b.air.y);
   const moved = a.surface !== b.surface || a.x !== b.x || !air || p.x !== q.x || p.y !== q.y || turned;
-  const redrawn = a.mode !== b.mode || a.frame !== b.frame || turned;
+  const art = (p: Pick<Brain, "mode" | "frame">) => animationOf(skin, p.mode).frames[p.frame];
+  const same = (x: readonly string[], y: readonly string[]) => x === y || (x.length === y.length && x.every((row, i) => row === y[i]));
+  const redrawn = turned || ((a.mode !== b.mode || a.frame !== b.frame) && !same(art(a), art(b)));
   return moved && redrawn ? COST_MS.both : moved ? COST_MS.move : redrawn ? COST_MS.frame : 0;
 }
 
@@ -391,6 +460,7 @@ class Draft {
   show(now: number, next: Partial<Pick<Brain, Shown>>) {
     const before = { ...this.b };
     Object.assign(this.b, next);
+    if (this.b.mode !== "nod") this.b.dance = null;
     this.b.frameAt = now;
     const ms = changeCost(this.skin, before, this.b);
     if (ms > 0) this.b.changes = [...this.recent(now), [now, ms]];
@@ -501,20 +571,76 @@ class Draft {
       // under reduced motion; it's set anyway so no state ever carries a stale one.)
       this.b.until = now + this.between(this.temper().idle);
       this.show(now, { mode: this.canSitAt(this.b.x) ? "sit" : "idle", frame: 0 });
-    } else {
-      this.b.until = now + this.between(this.temper().idle);
-      this.show(now, { mode: "idle", frame: 0 });
-    }
+    } else this.stand(now, this.temper().idle);
   }
-  /** Idle is over: walk, sit or idle on; settled (B2a, quiet), it sits; on its way to its shelf, it walks there. */
+  /** The beat it keeps time with while it hears music and may move (B2); null otherwise. */
+  grid(): Grid | null {
+    return hears(this.world) && !this.world.reducedMotion ? this.b.beat : null;
+  }
+  /**
+   * A rest standing on a floor, for `range` ms: a dance if it can (B2), else standing still, as before. `place` is
+   * where, when it isn't where it is (round a corner onto a floor): shown in the same change.
+   */
+  stand(now: number, range: Range, place: Partial<Pick<Brain, "surface" | "x" | "facing">> = {}) {
+    this.b.until = now + this.between(range);
+    if (!this.dance(now, place)) this.show(now, { ...place, mode: "idle", frame: 0 });
+  }
+  /**
+   * Dances for the rest of its stand (B2, B's nod) if it can: on a floor with a beat and a skin that nods, not on its
+   * way to settle (B2a, quiet), and with room in the budget for every nod. The stand stretches to whole bars after its
+   * first nod, which comes on the first beat at least a quarter beat away. It nods on every beat up to
+   * `NOD_EVERY_BEAT_BPM` and on every other one above; on every other one too when the budget can't cover every beat,
+   * and not at all when it can't cover that. It starts standing (the nod's second frame, its standing art).
+   */
+  dance(now: number, place: Partial<Pick<Brain, "surface" | "x" | "facing">> = {}): boolean {
+    const g = this.grid();
+    if (!g || !this.skin.animations.nod || !isFloor(place.surface ?? this.b.surface) || this.b.air || this.temper().settles) return false;
+    const first = onGrid(g.period, g.at, now + g.period / 4);
+    const beats = BAR * Math.max(1, Math.ceil((this.b.until - first) / (BAR * g.period)));
+    // Its first change is standing where it starts (the stop of a walk, or the end of a corner), shown below.
+    const start = changeCost(this.skin, this.b, { ...this.b, ...place, mode: "nod", frame: 1 });
+    for (const every of bpmOf(g) > NOD_EVERY_BEAT_BPM ? ([2] as const) : ([1, 2] as const)) {
+      // A nod is two frame swaps: down, and back up.
+      if (this.affordableAt(now, start + Math.ceil(beats / every) * 2 * COST_MS.frame) > now) continue;
+      this.b.dance = { every, next: first };
+      this.b.until = first + beats * g.period;
+      this.b.loops = 0;
+      this.show(now, { ...place, mode: "nod", frame: 1 });
+      return true;
+    }
+    return false;
+  }
+  /** On the beat (B2): down on its next nod's beat, then back up on the half-beat after it. */
+  nod(now: number) {
+    const g = this.b.beat;
+    if (this.b.frame === 1 && g && this.b.dance) {
+      this.b.dance = { ...this.b.dance, next: onGrid(g.period, g.at, now + (this.b.dance.every - 0.5) * g.period) };
+      this.show(now, { frame: 0 });
+    } else this.show(now, { frame: 1 });
+  }
+  /** Stops dancing (B2): standing again, its stand going on as a plain one. Up already, nothing changes on screen. */
+  stopDancing(now: number) {
+    if (this.b.mode === "nod") this.show(now, { mode: "idle", frame: 0 });
+  }
+  /** The beat changed (B2): a dance starts again at the new tempo if it can, and a plain stand becomes one. */
+  beatChanged(now: number) {
+    this.stopDancing(now);
+    if (this.b.mode === "idle") this.dance(now);
+  }
+  /**
+   * Idle is over: walk, sit or idle on; settled (B2a, quiet), it sits; on its way to its shelf, it walks there. After a
+   * dance it moves on rather than stand again (B2, 1c): a walk or a sit, if either can happen.
+   */
   choose(now: number) {
     const t = this.temper();
     if (t.settles && this.atGoal()) return this.sitStill(now);
     if (this.goal() === "shelf" && this.b.surface === "top") return this.headForShelf(now);
     const walk = this.planWalk(now);
-    const options: [Mode, number][] = [["idle", t.weights[0]]];
+    const danced = this.b.mode === "nod";
+    const options: [Mode, number][] = danced ? [] : [["idle", t.weights[0]]];
     if (walk) options.push(["walk", t.weights[1]]);
     if (this.canSitAt(this.b.x)) options.push(["sit", t.weights[2]]);
+    if (!options.length) options.push(["idle", 1]);
     const mode = this.pick(options);
     this.b.loops = 0;
     if (mode === "walk" && walk) {
@@ -523,10 +649,7 @@ class Draft {
     } else if (mode === "sit") {
       this.b.until = now + this.between(t.sit);
       this.show(now, { mode: "sit", frame: 0 });
-    } else {
-      this.b.until = now + this.between(t.idle);
-      this.show(now, { mode: "idle", frame: 0 });
-    }
+    } else this.stand(now, t.idle);
   }
   /** Settled (B2a, quiet): it sits where it is, or stands where its legs would hang over a part. */
   sitStill(now: number) {
@@ -566,13 +689,13 @@ class Draft {
   heard(now: number, from: Loudness | undefined, to: Loudness | undefined) {
     const { mode, holding } = this.b;
     const t = this.temper();
-    const rest = mode === "idle" ? t.idle : mode === "sit" ? this.sitRange() : mode === "hang" ? t.hang : mode === "climb" && holding ? t.hold : null;
+    const rest = mode === "idle" || mode === "nod" ? t.idle : mode === "sit" ? this.sitRange() : mode === "hang" ? t.hang : mode === "climb" && holding ? t.hold : null;
     if (rest) this.b.until = Math.min(this.b.until, now + this.between(rest));
     if (!from || !to || this.world.reducedMotion || this.b.air || !isFloor(this.b.surface)) return;
     if (this.b.noticedAt !== null && now - this.b.noticedAt < NOTICE_MS) return;
     // Perking up is the reaction's frames and the rest after it; sitting down is one change.
-    const perks = to === "loud" && (mode === "idle" || mode === "walk" || mode === "sit");
-    const sits = to === "quiet" && (mode === "idle" || mode === "walk") && this.canSitAt(this.b.x);
+    const perks = to === "loud" && (mode === "idle" || mode === "nod" || mode === "walk" || mode === "sit");
+    const sits = to === "quiet" && (mode === "idle" || mode === "nod" || mode === "walk") && this.canSitAt(this.b.x);
     if (!(perks || sits) || this.affordableAt(now, (perks ? this.skin.animations.react.frames.length + 1 : 1) * COST_MS.frame) > now) return;
     if (perks) {
       this.b.noticedAt = now;
@@ -642,7 +765,8 @@ class Draft {
     this.b.loops = 0;
     this.b.holding = to.mode === "climb";
     const t = this.temper();
-    this.b.until = now + this.between(to.mode === "climb" ? t.hold : to.mode === "hang" ? t.hang : t.idle);
+    if (to.mode === "idle") return this.stand(now, t.idle, { surface: to.surface, x: to.x, facing: to.facing });
+    this.b.until = now + this.between(to.mode === "climb" ? t.hold : t.hang);
     this.show(now, { surface: to.surface, x: to.x, facing: to.facing, mode: to.mode, frame: 0 });
   }
   turnDown(now: number) {
@@ -806,6 +930,25 @@ class Draft {
 
 type DueKind = "drowsy" | "arrive" | "until" | "frame" | "fall";
 
+/**
+ * When the frame it shows is over, no earlier than `from` (room in the budget), in time with the beat `g` (B2, A): a
+ * walk's or a climb's frames on its steps (`stepOf`), a hang's sway every second beat, and a resting frame that lasts
+ * half a beat or more (its eyes open between blinks) on a beat. A shorter frame (a blink), a reaction, a fall and a
+ * corner keep their own length.
+ */
+function frameDue(b: Brain, anim: SkinAnimation, g: Grid | null, from: number): number {
+  const ms = frameMs(anim, b.frame);
+  const end = Math.max(from, b.frameAt + ms);
+  if (!g) return end;
+  if (b.mode === "walk" || b.mode === "climb") {
+    const step = stepOf(g);
+    return onGrid(step, g.at, Math.max(from, b.frameAt + step / 2));
+  }
+  if (b.mode === "hang") return onGrid(2 * g.period, g.at, Math.max(from, b.frameAt + g.period));
+  if ((b.mode === "idle" || b.mode === "sit") && ms >= g.period / 2) return onGrid(g.period, g.at, end);
+  return end;
+}
+
 /** The next due change and its kind; on a tie the earlier kind in this order wins. */
 function nextDue(b: Brain, skin: Skin, world: World): { at: number; kind: DueKind } | null {
   // A fall always finishes, music or not: the pointer caused it.
@@ -819,20 +962,31 @@ function nextDue(b: Brain, skin: Skin, world: World): { at: number; kind: DueKin
   if (AWAKE.includes(b.mode) && !music && b.quietSince !== null) candidates.push([b.quietSince + DROWSY_MS, "drowsy"]);
   if (!world.reducedMotion && !b.still) {
     const anim = animationOf(skin, b.mode);
-    const frameEnd = b.frameAt + frameMs(anim, b.frame);
+    // In time with the beat it keeps, while it hears music (B2).
+    const g = music ? b.beat : null;
+    const onHalf = (at: number) => (g ? onGrid(g.period / 2, g.at, at) : at);
+    const frameEnd = frameDue(b, anim, g, -Infinity);
     const moving = b.mode === "walk" || (b.mode === "climb" && !b.holding);
     if (moving && b.x === b.target) candidates.push([frameEnd, "arrive"]);
-    // Ending an idle, a sit or a hang is a change too, so it waits for room in the budget like a blink does.
-    if ((b.mode === "idle" || b.mode === "sit" || b.mode === "hang") && music)
-      candidates.push([Math.max(b.until, d.affordableAt(b.frameAt, COST_MS.both)), "until"]);
+    // Ending an idle, a sit, a hang or a dance (standing, B2) is a change too, so it waits for room in the budget like a
+    // blink does. With a beat it ends on a half-beat, so what comes next starts in time.
+    if ((b.mode === "idle" || b.mode === "sit" || b.mode === "hang" || (b.mode === "nod" && b.frame === 1)) && music)
+      candidates.push([onHalf(Math.max(b.until, d.affordableAt(b.frameAt, COST_MS.both))), "until"]);
     // A clinging climber plans its next leg, budget and all, when the hold is over.
     // A hang that doesn't loop holds its last frame until it lets go.
     const hangHeld = b.mode === "hang" && !anim.loop && b.frame === anim.frames.length - 1;
-    if (b.mode === "climb" && b.holding) candidates.push([b.until, "until"]);
-    else if (!hangHeld && (moving || anim.frames.length > 1 || !anim.loop)) {
+    if (b.mode === "climb" && b.holding) candidates.push([onHalf(b.until), "until"]);
+    else if (b.mode === "nod") {
+      // Dancing (B2): back up on the half-beat after a nod, and down on its next nod's beat. The budget was checked for
+      // every nod when the dance began. Without a beat (setWorld stops the dance first) it stands up at once.
+      // Its nods and its end are beats apart, so a nod is before the end by half a beat or more: a hair's float error
+      // (the grid's beats computed one way, the end another) once let in one nod more than the budget had covered.
+      if (b.frame === 0) candidates.push([g ? b.frameAt + g.period / 2 : b.frameAt, "frame"]);
+      else if (g && b.dance && b.dance.next < b.until - g.period / 2) candidates.push([b.dance.next, "frame"]);
+    } else if (!hangHeld && (moving || anim.frames.length > 1 || !anim.loop)) {
       // Starting another loop of a resting animation is optional: only when the budget covers the whole loop.
       const optional = anim.loop && !moving && b.frame === 0;
-      candidates.push([optional ? Math.max(frameEnd, d.affordableAt(b.frameAt, anim.frames.length * COST_MS.frame)) : frameEnd, "frame"]);
+      candidates.push([optional ? frameDue(b, anim, g, d.affordableAt(b.frameAt, anim.frames.length * COST_MS.frame)) : frameEnd, "frame"]);
     }
   }
   let best: { at: number; kind: DueKind } | null = null;
@@ -865,6 +1019,8 @@ export function createBrain(skin: Skin, world: World, now: number, seed: number)
       still: false,
       quietSince: null,
       noticedAt: null,
+      beat: follow(null, world.beat),
+      dance: null,
       rng: seed >>> 0,
       changes: [],
     },
@@ -907,8 +1063,7 @@ function step(b: Brain, skin: Skin, world: World, t: number, kind: DueKind): Bra
     else if (b.surface === "top" && world.around && end && d.rand() < d.cornerChance()) d.turnDown(t);
     else {
       d.b.loops = 0;
-      d.b.until = t + d.between(d.temper().idle);
-      d.show(t, { mode: "idle", frame: 0 });
+      d.stand(t, d.temper().idle);
     }
   } else if (kind === "until") {
     // Settled (B2a, quiet), a sit goes on until the music changes: no visible change.
@@ -917,13 +1072,17 @@ function step(b: Brain, skin: Skin, world: World, t: number, kind: DueKind): Bra
     else if (b.mode === "hang") d.leaveBottom(t);
     else if (b.mode === "climb") d.climbLeg(t);
     else d.choose(t);
-  } else d.nextFrame(t);
+  } else if (b.mode === "nod") d.nod(t);
+  else d.nextFrame(t);
   return d.b;
 }
 
 /** The music (whether it plays, how loud it is), the motion setting or the outline changed. */
 export function setWorld(b: Brain, skin: Skin, prev: World, world: World, now: number): Brain {
   const d = new Draft(b, skin, world);
+  // The beat it keeps time with (B2), first, so a rest below already keeps it.
+  const beatChanged = prev.beat?.bpm !== world.beat?.bpm || prev.beat?.at !== world.beat?.at;
+  if (beatChanged) d.b.beat = follow(b.beat, world.beat);
   d.b.target = d.clampX(b.target);
   // In the air, `x` is where it was: it isn't shown, and a drop finds a new place anyway.
   if (!b.air && d.clampX(b.x) !== b.x) d.show(now, { x: d.clampX(b.x) });
@@ -957,6 +1116,7 @@ export function setWorld(b: Brain, skin: Skin, prev: World, world: World, now: n
     }
   } else if (!music && before) {
     d.b.quietSince = now;
+    d.stopDancing(now);
     // Rounding a corner (C3c), it gets there first.
     if (d.b.after) d.arrive(now, d.b.after);
     // Off a floor it holds still where it is: clinging in a climb's rest frame, or in the hang's (C3a).
@@ -965,6 +1125,7 @@ export function setWorld(b: Brain, skin: Skin, prev: World, world: World, now: n
       d.show(now, { frame: 0 });
     }
   } else if (music && prev.loudness !== world.loudness) d.heard(now, prev.loudness, world.loudness);
+  if (beatChanged && music) d.beatChanged(now);
   if (d.b.mode === "sit" && !d.canSitAt(d.b.x)) d.rest(now);
   return d.b;
 }
@@ -989,7 +1150,7 @@ export function trackChanged(b: Brain, skin: Skin, world: World, now: number): B
  * under reduced motion.
  */
 export function poke(b: Brain, skin: Skin, world: World, now: number): Brain {
-  const ready = b.mode === "idle" || b.mode === "walk" || b.mode === "sit" || b.mode === "sleep";
+  const ready = b.mode === "idle" || b.mode === "walk" || b.mode === "sit" || b.mode === "sleep" || b.mode === "nod";
   if (world.reducedMotion || !isFloor(b.surface) || b.air || !ready) return b;
   const d = new Draft(b, skin, world);
   d.b.loops = 0;
